@@ -7,7 +7,7 @@
 - **Role:** TAG (Trust Attestation Gateway) — embeddable AgentCert + TrustScore verification for gateways, firewalls, and MCP servers. Shadow mode by default. Auto-revoke on TrustScore drop.
 - **Primary branch:** main
 - **Python distributions:** root `pyproject.toml` builds the `agentcert-tag` verifier core; `packages/verify-gate-py/pyproject.toml` builds the published `trustmodel-agentcert-tag` verify-gate client.
-- **Container:** `ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1`
+- **Container:** `ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy`; use `proxy/server.json` and the published release to select a pinned version.
 
 ## Architecture
 The verifier core (`core/agentcert_tag/`) exposes a single `Verifier.verify()` entry point that all host adapters call. Kong (Lua), the Envoy sidecar (`sidecar/`), and the Python/TypeScript SDKs (`packages/`) all delegate to this core via HTTP (`/verify` endpoint) or in-process import — there is no separate re-implementation of the crypto decision in Lua or TypeScript. The decision contract is `VerificationResult` JSON (defined in `spec/verification-core.md`); any schema change to `verify.py` must also land in the Kong `schema.lua` and the spec. The MCP Trust Proxy (`proxy/`) is a single-container reverse proxy that runs in front of any MCP server, adding cert + TrustScore verification at ~0.4 ms overhead.
@@ -48,11 +48,11 @@ python sidecar/server.py
 # Run Kong demo stack
 cd demo && docker compose up --build
 
-# MCP Trust Proxy (container)
+# MCP Trust Proxy (container); set PROXY_VERSION to a reviewed published version
 docker run -p 8081:8081 \
   -e MCP_PROXY_UPSTREAM=http://your-mcp-server:9000/mcp \
   -e TAG_ANCHORS_PEM=/anchors/roots.pem -v $PWD/anchors:/anchors:ro \
-  ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1
+  "ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:${PROXY_VERSION:?Set PROXY_VERSION to a published version}"
 
 # Build Python package
 python -m build .
@@ -64,12 +64,14 @@ python -m build packages/verify-gate-py
 ## Environment Variables
 | Variable | Purpose |
 |---|---|
-| `TRUSTMODEL_VERIFY_URL` | URL of the TAG `/verify` sidecar (used by Kong plugin and SDK) |
+| `TRUSTMODEL_VERIFY_URL` | URL of the TAG `/verify` sidecar used by verify-gate Python/TypeScript SDKs |
 | `TRUSTMODEL_API_KEY` | Aurora-gateway API key for live TrustScore lookups |
 | `TAG_ANCHORS_PEM` | Path to trust-anchor bundle (roots.pem) |
 | `TAG_MODE` | `shadow` (default) or `enforce` |
 | `TAG_MIN_SCORE` | Optional sidecar ext_authz score floor; unset requires VERIFIED alone |
 | `TAG_FAIL_MODE` | Sidecar unavailable-backend behavior: `open` or `closed` (default `closed`) |
+
+Kong configures the sidecar URL through the plugin's `config.verify_url` setting (read as `conf.verify_url`), not `TRUSTMODEL_VERIFY_URL`. See `kong/agentcert-tag/schema.lua` and the Kong configuration examples.
 
 ## Related Repos
 | Repo | Relationship |

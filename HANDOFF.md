@@ -1,7 +1,7 @@
 # agentcert-tag — Handoff & Status
 
 **Last updated:** 2026-12-26
-**Branch:** main @ 50e42e58fe87f5ff644c11ae03d89ab1d553fda8
+**Branch context:** inherited main at PR creation; use `git log -1 --oneline origin/main` after fetching for the current baseline.
 
 ## Current Status
 Architecture documentation is complete and reviewed (PR #15 merged). The docs now accurately describe:
@@ -10,10 +10,10 @@ Architecture documentation is complete and reviewed (PR #15 merged). The docs no
 - Kong plugin `fail_mode` key/default and `result.ok()` invariant
 - Status enum values and fail-open scope
 
-The TAG verifier core, Kong plugin, Envoy ext_authz sidecar, and MCP Trust Proxy are all functional. MCP Trust Proxy is published at `ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1`.
+The TAG verifier core, Kong plugin, Envoy ext_authz sidecar, and MCP Trust Proxy are all functional. MCP Trust Proxy image coordinates and version metadata are in `proxy/server.json`; check the published release before selecting a pinned image.
 
 ## Open Work
-- 1 open PR — check: `gh pr list --repo pdxlab/agentcert-tag`
+- Check current PRs: `gh pr list --repo pdxlab/agentcert-tag`
 - Kong plugin LuaRocks.org / Kong Hub listing in progress (TRUS-1823)
 - MCP registry listing (`proxy/server.json`) in progress
 - See GitHub Issues: `gh issue list --repo pdxlab/agentcert-tag --state open`
