@@ -1,0 +1,81 @@
+# agentcert-tag — Claude Code Context
+
+## Repository
+- **Org:** pdxlab
+- **Repo:** https://github.com/pdxlab/agentcert-tag
+- **Stack:** Python (core verifier) · Lua (Kong plugin) · TypeScript (verify-gate SDK)
+- **Role:** TAG (Trust Attestation Gateway) — embeddable AgentCert + TrustScore verification for gateways, firewalls, and MCP servers. Shadow mode by default. Auto-revoke on TrustScore drop.
+- **Primary branch:** main
+- **PyPI package:** `trustmodel-agentcert-tag`
+- **Container:** `ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1`
+
+## Architecture
+The verifier core (`core/agentcert_tag/`) exposes a single `Verifier.verify()` entry point that all host adapters call. Kong (Lua), the Envoy sidecar (`sidecar/`), and the Python/TypeScript SDKs (`packages/`) all delegate to this core via HTTP (`/verify` endpoint) or in-process import — there is no separate re-implementation of the crypto decision in Lua or TypeScript. The decision contract is `VerificationResult` JSON (defined in `spec/verification-core.md`); any schema change to `verify.py` must also land in the Kong `schema.lua` and the spec. The MCP Trust Proxy (`proxy/`) is a single-container reverse proxy that runs in front of any MCP server, adding cert + TrustScore verification at ~0.4 ms overhead.
+
+## Key Files
+- `core/agentcert_tag/verify.py` — `Verifier.verify()` pipeline (parse → chain → expiry → revocation → TrustScore)
+- `core/agentcert_tag/models.py` — `VerificationResult`, `TrustScore`, `VerificationStatus` data models
+- `core/agentcert_tag/trust.py` — trust anchor bundle loading and chain validation
+- `core/agentcert_tag/pop.py` — proof-of-possession (mTLS / header carriage)
+- `core/agentcert_tag/oids.py` — TrustModel OID extensions (TrustScore, tier, ANS agent ID)
+- `kong/agentcert-tag/` — Lua Kong plugin; exposes `kong.ctx.shared.trustscore / agentcert`
+- `sidecar/` — stdlib-only HTTP `/verify` service (Envoy ext_authz target)
+- `proxy/` — MCP Trust Proxy container
+- `spec/verification-core.md` — wire contract (must stay in sync with `verify.py`)
+- `docs/architecture.md` — full architecture diagram and verifier pipeline walkthrough
+
+## Development Conventions
+- Branch naming: `feature/TRUS-NNNN-short-description` · `fix/TRUS-NNNN-...` · `chore/...`
+- PRs required — Argus reviews are triggered by `@argus` comment, not on push
+- No secrets in code — use environment variables; `.env` is git-ignored
+- No `Co-Authored-By: Claude` trailers in commits
+- No AI footer in PR bodies
+- Shadow mode is the default; enforcement requires explicit config — never change the default in a PR without a TRUS ticket
+- Wire contract changes (VerificationResult schema) must update `verify.py` + `spec/verification-core.md` + `kong/agentcert-tag/schema.lua` atomically
+
+## Key Commands
+```bash
+# Install Python core (editable)
+pip install -e "core/[dev]"
+
+# Run the full test suite
+pytest tests/ -v
+
+# Run verify sidecar locally
+python sidecar/server.py
+
+# Run Kong demo stack
+cd demo && docker compose up --build
+
+# MCP Trust Proxy (container)
+docker run -p 8081:8081 \
+  -e MCP_PROXY_UPSTREAM=http://your-mcp-server:9000/mcp \
+  -e TAG_ANCHORS_PEM=/anchors/roots.pem -v $PWD/anchors:/anchors:ro \
+  ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1
+
+# Build Python package
+python -m build core/
+```
+
+## Environment Variables
+| Variable | Purpose |
+|---|---|
+| `TRUSTMODEL_VERIFY_URL` | URL of the TAG `/verify` sidecar (used by Kong plugin and SDK) |
+| `TRUSTMODEL_API_KEY` | Aurora-gateway API key for live TrustScore lookups |
+| `TAG_ANCHORS_PEM` | Path to trust-anchor bundle (roots.pem) |
+| `TAG_MODE` | `shadow` (default) or `enforce` |
+| `TAG_SCORE_THRESHOLD` | Minimum TrustScore to allow (default: 0 in shadow, 600 in enforce) |
+
+## Related Repos
+| Repo | Relationship |
+|---|---|
+| `pdxlab/aurora-gateway` | Live TrustScore + cert revocation backend (`api.trustmodel.ai`) |
+| `pdxlab/agentcert-issue-action` | Minting side — issues the AgentCert that TAG verifies |
+| `pdxlab/agentcert-tag` | This repo — verification/consumption side |
+
+## Do Not
+- Commit `.env` files, API keys, signing credentials, or trust-anchor private keys
+- Re-implement the crypto decision logic in Lua or TypeScript — host adapters call the Python core
+- Change shadow mode default without a TRUS ticket
+- Push directly to main without a PR
+- Add speculative abstractions beyond what the task requires
