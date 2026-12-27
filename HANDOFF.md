@@ -22,10 +22,14 @@ The TAG verifier core, Kong plugin, Envoy ext_authz sidecar, and MCP Trust Proxy
 This is an open-source library/plugin repo — there is no single deployment target:
 - **MCP Trust Proxy:** published as OCI image to GHCR; users run it themselves
 - **Kong plugin:** installed via `luarocks make` from source; LuaRocks.org listing pending (TRUS-1823)
-- **Python package:** published to PyPI as `trustmodel-agentcert-tag`
+- **Python verify-gate client:** `packages/verify-gate-py/` publishes to PyPI as `trustmodel-agentcert-tag`; the root project builds the separate `agentcert-tag` verifier core.
 - **Sidecar:** deployed as a container alongside the caller's gateway (see `sidecar/`)
 
-To publish a new PyPI release: `python -m build core/ && twine upload dist/*` (use `pdxlab` PyPI credentials — never from a personal fork).
+For a local package check, install `build` and run `python -m build packages/verify-gate-py`; artifacts are under `packages/verify-gate-py/dist/`. `python -m build .` builds the separate core distribution into root `dist/`.
+
+Publishing is handled by `.github/workflows/publish-pypi.yml` on a published GitHub Release or an authorized manual dispatch. The workflow builds `packages/verify-gate-py`, publishes its own `dist/` through `pypa/gh-action-pypi-publish`, and uses OIDC Trusted Publishing in the `pypi` environment (`id-token: write`). Do not substitute a manual `twine upload` or stored PyPI credentials.
+
+After checks pass, obtain approval from a human member of the engineering code-owner team other than the author before merging. Automated reviews do not replace that sign-off.
 
 ## Known Wire Contract Rule
 Any change to the `VerificationResult` JSON schema in `core/agentcert_tag/verify.py` **must** be reflected in:
@@ -47,5 +51,6 @@ TRUSTMODEL_VERIFY_URL       # URL of the TAG /verify sidecar
 TRUSTMODEL_API_KEY          # Aurora-gateway API key for live TrustScore lookups
 TAG_ANCHORS_PEM             # Path to trust-anchor bundle (roots.pem)
 TAG_MODE                    # "shadow" (default) | "enforce"
-TAG_SCORE_THRESHOLD         # Minimum TrustScore integer (default: 0 shadow, 600 enforce)
+TAG_MIN_SCORE               # Optional sidecar ext_authz minimum; unset means VERIFIED alone
+TAG_FAIL_MODE               # Sidecar open | closed (default closed)
 ```

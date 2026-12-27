@@ -6,7 +6,7 @@
 - **Stack:** Python (core verifier) · Lua (Kong plugin) · TypeScript (verify-gate SDK)
 - **Role:** TAG (Trust Attestation Gateway) — embeddable AgentCert + TrustScore verification for gateways, firewalls, and MCP servers. Shadow mode by default. Auto-revoke on TrustScore drop.
 - **Primary branch:** main
-- **PyPI package:** `trustmodel-agentcert-tag`
+- **Python distributions:** root `pyproject.toml` builds the `agentcert-tag` verifier core; `packages/verify-gate-py/pyproject.toml` builds the published `trustmodel-agentcert-tag` verify-gate client.
 - **Container:** `ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1`
 
 ## Architecture
@@ -36,7 +36,8 @@ The verifier core (`core/agentcert_tag/`) exposes a single `Verifier.verify()` e
 ## Key Commands
 ```bash
 # Install Python core (editable)
-pip install -e "core/[dev]"
+pip install -e .
+pip install pytest build
 
 # Run the full test suite
 pytest tests/ -v
@@ -54,7 +55,10 @@ docker run -p 8081:8081 \
   ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1
 
 # Build Python package
-python -m build core/
+python -m build .
+
+# Build the published verify-gate client (separate distribution)
+python -m build packages/verify-gate-py
 ```
 
 ## Environment Variables
@@ -64,7 +68,8 @@ python -m build core/
 | `TRUSTMODEL_API_KEY` | Aurora-gateway API key for live TrustScore lookups |
 | `TAG_ANCHORS_PEM` | Path to trust-anchor bundle (roots.pem) |
 | `TAG_MODE` | `shadow` (default) or `enforce` |
-| `TAG_SCORE_THRESHOLD` | Minimum TrustScore to allow (default: 0 in shadow, 600 in enforce) |
+| `TAG_MIN_SCORE` | Optional sidecar ext_authz score floor; unset requires VERIFIED alone |
+| `TAG_FAIL_MODE` | Sidecar unavailable-backend behavior: `open` or `closed` (default `closed`) |
 
 ## Related Repos
 | Repo | Relationship |

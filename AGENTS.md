@@ -31,11 +31,11 @@ TAG (Trust Attestation Gateway) verifier — open source, shadow mode by default
 
 ## Mode Safety
 - `TAG_MODE=shadow` is the default and must remain so — it logs but never blocks
-- `TAG_MODE=enforce` blocks requests below `TAG_SCORE_THRESHOLD` — only change default threshold with a TRUS ticket
+- `TAG_MODE=enforce` applies the verifier result; the sidecar ext_authz score floor is the optional `TAG_MIN_SCORE` — preserve existing mode, fail-mode and score policy.
 - Never promote a PR that changes the default mode from `shadow` to `enforce`
 
 ## AgentFoundry SMART-CODE Integration
 - Context loaded from: `CLAUDE.md`, `AGENTS.md`, `HANDOFF.md`, `MEMORY.md`
-- Tracing: `auto_init()` enabled when `TRUSTMODEL_API_KEY` is set
-- Ticket prefix: `TRUS` (Jira at predixtions.atlassian.net)
+- `TRUSTMODEL_API_KEY` configures authenticated backend lookups; it does not automatically initialize SDK telemetry.
+- Ticket prefix: `TRUS`
 - Argus review: comment `@argus` on a PR to trigger — it does not run on push
