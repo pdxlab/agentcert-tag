@@ -13,7 +13,7 @@
 The verifier core (`core/agentcert_tag/`) exposes a single `Verifier.verify()` entry point that all host adapters call. Kong (Lua), the Envoy sidecar (`sidecar/`), and the Python/TypeScript SDKs (`packages/`) all delegate to this core via HTTP (`/verify` endpoint) or in-process import — there is no separate re-implementation of the crypto decision in Lua or TypeScript. The decision contract is `VerificationResult` JSON (defined in `spec/verification-core.md`); any schema change to `verify.py` must also land in the Kong `schema.lua` and the spec. The MCP Trust Proxy (`proxy/`) is a single-container reverse proxy that runs in front of any MCP server, adding cert + TrustScore verification at ~0.4 ms overhead.
 
 ## Key Files
-- `core/agentcert_tag/verify.py` — `Verifier.verify()` pipeline (parse → chain → expiry → revocation → TrustScore)
+- `core/agentcert_tag/verify.py` — `Verifier.verify()` authoritative entry point; see `docs/architecture.md` for the complete ordered verification pipeline, including identity and proof-of-possession checks
 - `core/agentcert_tag/models.py` — `VerificationResult`, `TrustScore`, `VerificationStatus` data models
 - `core/agentcert_tag/trust.py` — trust anchor bundle loading and chain validation
 - `core/agentcert_tag/pop.py` — proof-of-possession (mTLS / header carriage)
