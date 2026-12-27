@@ -38,4 +38,4 @@ TAG (Trust Attestation Gateway) verifier — open source, shadow mode by default
 - Context loaded from: `CLAUDE.md`, `AGENTS.md`, `HANDOFF.md`, `MEMORY.md`
 - `TRUSTMODEL_API_KEY` configures authenticated backend lookups; it does not automatically initialize SDK telemetry.
 - Ticket prefix: `TRUS`
-- Argus review: comment `@argus` on a PR to trigger — it does not run on push
+- Argus runs automatically on PR open/reopen/ready-for-review. After a push, request a re-review with `@argus` or the workflow's manual PR input; pushes alone do not trigger it.

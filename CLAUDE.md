@@ -26,7 +26,7 @@ The verifier core (`core/agentcert_tag/`) exposes a single `Verifier.verify()` e
 
 ## Development Conventions
 - Branch naming: `feature/TRUS-NNNN-short-description` · `fix/TRUS-NNNN-...` · `chore/...`
-- PRs required — Argus reviews are triggered by `@argus` comment, not on push
+- PRs required — Argus runs on open/reopen/ready-for-review. Use `@argus` or manual workflow dispatch to re-review after a push; pushes alone do not trigger it.
 - No secrets in code — use environment variables; `.env` is git-ignored
 - No `Co-Authored-By: Claude` trailers in commits
 - No AI footer in PR bodies
