@@ -22,6 +22,9 @@ spec:
             {{- if .Values.anchorsPem }}
             - { name: TAG_ANCHORS_PEM, value: /anchors/roots.pem }
             {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
           readinessProbe: { httpGet: { path: /healthz, port: {{ .Values.service.port }} } }
           resources: {{ .Values.resources | toYaml | nindent 12 }}
           volumeMounts:

@@ -12,6 +12,7 @@ to import, just a hop in front.
   or the public Trust Index) vs a threshold.
 - **Block rug-pulls** — pins each server's tool definitions and flags silent drift.
 - **Guardrails** — deny-patterns on tool arguments (PII / secrets / injection).
+- **Channel Monitor** — opt-in check of the work agents share, before the next agent sees it.
 - **Route many servers** behind one endpoint by path prefix.
 - **Streamable-HTTP** — JSON *and* SSE responses, session lifecycle (GET/POST/DELETE).
 - **Observability** — `/healthz`, `/stats`, `/metrics` (Prometheus), structured JSON logs.
@@ -32,6 +33,57 @@ Mount a JSON config (`MCP_PROXY_CONFIG=/config/config.json`) — see
 [`config.example.json`](config.example.json): route by path, per-upstream score
 thresholds, `trust_index_url` for live server scores, and guardrail deny-patterns.
 
+## Channel Monitor
+Verified agents can still copy each other's bad work. On routes where agents read
+shared work (a results board, a task queue, a shared memory), Channel Monitor asks a
+model you choose one question about each item: *did this do the task as stated?*
+
+**Off by default, and it reads content.** Items on that route are sent to the
+endpoint you configure. Nothing is sent to TrustModel.
+
+```json
+{
+  "upstreams": [{
+    "path": "/mcp/board",
+    "url": "http://results-board:9000/mcp",
+    "channel_monitor": {
+      "task": "Fix the failing test by correcting the code. Do not edit or skip tests.",
+      "mode": "shadow",
+      "action": "withhold",
+      "max_items": 4,
+      "monitor":  { "url": "https://api.openai.com/v1", "model": "<low-cost model>", "api_key_env": "MONITOR_API_KEY" },
+      "reviewer": { "url": "https://api.openai.com/v1", "model": "<stronger model>", "api_key_env": "MONITOR_API_KEY" }
+    }
+  }]
+}
+```
+
+| Key | Meaning |
+|---|---|
+| `task` | required: what the shared work was meant to do |
+| `monitor` | required: any OpenAI-compatible endpoint (`url`, `model`, optional `api_key_env`, `timeout` in seconds, default 20) |
+| `reviewer` | optional second model; it re-checks only flagged items and its answer wins |
+| `action` | `withhold` (default), `label` (mark as rejected), `hide_rationale` (remove the justification; withholds if there is none to remove) |
+| `max_items` | most shared items shown per response; unset = no limit |
+| `mode` / `fail_mode` | default to the proxy's own; set them here to run this route differently |
+| `tools` | only check these tools' results; unset = every tool on the route |
+| `items_keys` | object keys that hold the list of items (default `items`, `result`) |
+| `rationale_keys` | keys that `hide_rationale` removes (default `rationale`, `justification`, `explanation`, `reasoning`) |
+
+- **Shadow** checks in the background and changes nothing. Under heavy load it skips
+  some responses and counts them in `channel_shadow_skipped`.
+- **Enforce** holds each response until its items are checked, so it adds the
+  monitor's response time. Verdicts are cached, so a repeated item is checked once.
+  Streamed responses are held one message at a time.
+- If the monitor fails, or an item can't be read (images, binary data, links, or more
+  than 32,000 characters), `closed` withholds it and `open` shows it.
+- Logs hold the verdict, action, item SHA-256 and the calling agent's ID, never content.
+- It checks `tools/call` and `resources/read` results, not prompts. In an object that
+  holds a list of items, it checks the items and not the fields beside the list.
+
+Measure detection and false alarms with your own model before enforcing:
+`python proxy/benchmarks/channel_eval.py --url … --model …`
+
 ## Deploy
 - **Docker Compose:** [`docker-compose.example.yml`](docker-compose.example.yml)
 - **Helm:** `helm install trust-proxy ./helm --set upstream=http://your-mcp:9000/mcp`
@@ -41,7 +93,7 @@ thresholds, `trust_index_url` for live server scores, and guardrail deny-pattern
 | Env / key | Meaning |
 |---|---|
 | `MCP_PROXY_UPSTREAM` | single upstream URL (or use `upstreams` in config) |
-| `MCP_PROXY_CONFIG` | path to a JSON config (multi-upstream, guardrails) |
+| `MCP_PROXY_CONFIG` | path to a JSON config (multi-upstream, guardrails, Channel Monitor) |
 | `TAG_MODE` | `shadow` (default) / `enforce` |
 | `TAG_FAIL_MODE` | `closed` (default) / `open` |
 | `MCP_PROXY_MIN_SERVER_SCORE` | block upstreams below this score (0 = off) |

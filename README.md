@@ -94,6 +94,11 @@ client cert) is checked against:
 The result is returned as a structured object (see the spec), exposed to your
 policy engine, and logged — payload content is **never** touched (metadata only).
 
+The [MCP Trust Proxy](proxy/) is a separate component and does read content when you
+ask it to: its guardrails scan tool arguments, and its opt-in
+[Channel Monitor](proxy/README.md#channel-monitor) sends shared work to a model you
+choose. Both are off until you configure them.
+
 ## Configuration (Kong, native `kong.yml`)
 
 ```yaml

@@ -8,6 +8,7 @@ directions using the agentcert_tag verify core.
   • outbound (TRUS-2035/2038): gate on the upstream server's TrustScore (config or Trust Index)
   • rug-pull (TRUS-2036): pin each server's tool definitions and flag drift
   • guardrails (TRUS-2037): deny patterns on tool arguments (PII / secrets / injection)
+  • channel  (TRUS-3034): opt-in check of work agents share, before the next agent sees it
   • routing  (TRUS-2033): many upstreams behind one endpoint, by path prefix
   • streamable-HTTP: JSON and SSE responses, session lifecycle (GET/POST/DELETE)
   • observability (TRUS-2041): /healthz /stats /metrics + structured JSON verdict logs
@@ -31,8 +32,10 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "core"))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from agentcert_tag import VerificationStatus  # noqa: E402
+from channel_monitor import ChannelMonitor  # noqa: E402
 
 log = logging.getLogger("mcp-trust-proxy")
 DEFAULT_BLOCK_ON = frozenset({"UNVERIFIED", "REVOKED", "EXPIRED"})
@@ -48,6 +51,7 @@ class Upstream:
         self.min_score = int(d.get("min_score", 0))
         self.server_score = d.get("server_score")           # static score, or None
         self.ans_name = d.get("ans_name")                    # for Trust Index lookup
+        self.channel_monitor = d.get("channel_monitor")      # opt-in (TRUS-3034)
 
 
 class Config:
@@ -193,13 +197,20 @@ def _proof(headers):
 
 
 def inbound_decision(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON):
-    cert = extract_cert_pem(headers)
+    return inbound_verify(verifier, headers, mode=mode, block_on=block_on)[:2]
+
+
+def inbound_verify(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON):
+    """(allow, status, agent_id). agent_id is set only when the agent is VERIFIED."""
+    cert, agent_id = extract_cert_pem(headers), None
     if cert is None:
         status = VerificationStatus.UNVERIFIED.value
     else:
         res = verifier.verify(cert, carriage=_header(headers, "x-agentcert-carriage", "header"), proof=_proof(headers))
         status = res.verification_status.value
-    return (mode != "enforce" or status not in block_on), status
+        if res.verification_status == VerificationStatus.VERIFIED:
+            agent_id = res.agent_id
+    return (mode != "enforce" or status not in block_on), status, agent_id
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -232,6 +243,8 @@ class Stats:
 def make_handler(ctx):
     cfg, verifier, pins, index, stats = (
         ctx["cfg"], ctx["verifier"], ctx["pins"], ctx["index"], ctx["stats"])
+    channels = {u: ChannelMonitor(u.channel_monitor, mode=cfg.mode, fail_mode=cfg.fail_mode, stats=stats)
+                for u in cfg.upstreams if u.channel_monitor}
 
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -277,9 +290,11 @@ def make_handler(ctx):
             if up is None:
                 return self._rpc_error(rid, -32004, f"no upstream configured for path {self.path}")
             stats.inc("requests_total")
+            agent_id = tool = None
 
             if method == "tools/call":
-                allow, status = inbound_decision(verifier, self.headers, mode=cfg.mode)
+                tool = (req.get("params") or {}).get("name")
+                allow, status, agent_id = inbound_verify(verifier, self.headers, mode=cfg.mode)
                 stats.inc(f"verdict_{status}")
                 log.info(json.dumps({"evt": "inbound", "verdict": status, "allow": allow, "mode": cfg.mode, "upstream": up.url}))
                 if not allow:
@@ -297,13 +312,16 @@ def make_handler(ctx):
                     stats.inc("blocked_server"); log.warning(json.dumps({"evt": "server_gate", "reason": s_reason}))
                     return self._rpc_error(rid, -32002, s_reason)
 
-            self._relay("POST", body, method=method, upstream=up)
+            self._relay("POST", body, method=method, upstream=up, tool=tool, agent_id=agent_id)
 
         # -- forward + stream ------------------------------------------------
-        def _relay(self, http_method, body, *, method=None, upstream=None):
+        def _relay(self, http_method, body, *, method=None, upstream=None, tool=None, agent_id=None):
             up = upstream or cfg.route(self.path)
             if up is None:
                 self.send_response(404); self.end_headers(); return
+            channel = channels.get(up)
+            if channel and not channel.applies(tool):
+                channel = None
             fwd = {}
             for k in self.headers:
                 if k.lower().startswith("x-agentcert") or k.lower() in ("content-type", "accept", "mcp-session-id", "last-event-id"):
@@ -325,6 +343,10 @@ def make_handler(ctx):
                 self.send_header("Cache-Control", "no-cache"); self.send_header("Connection", "close")
                 self.end_headers()
                 try:
+                    if channel:
+                        for event in channel.filter_sse(resp, agent_id):
+                            self.wfile.write(event); self.wfile.flush()
+                        return
                     while True:
                         chunk = resp.read(1024)
                         if not chunk:
@@ -335,6 +357,8 @@ def make_handler(ctx):
                 return
             # buffered JSON response
             payload = resp.read()
+            if channel:
+                payload = channel.filter(payload, agent_id)
             if method == "tools/list":
                 try:
                     drift = pins.diff(up.url, json.loads(payload).get("result", {}).get("tools", []))

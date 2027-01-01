@@ -10,6 +10,7 @@ mode: shadow                 # shadow | enforce
 upstream: ""                 # single-upstream URL; or use `config` for multi
 anchorsPem: ""               # trust-anchor bundle (PEM); mounted at /anchors/roots.pem
 config: {}                   # full config object (multi-upstream, guardrails); overrides `upstream`
+extraEnv: []                 # e.g. a Channel Monitor key: [{ name: MONITOR_API_KEY, valueFrom: { secretKeyRef: { name: x, key: y } } }]
 resources:
   requests: { cpu: 50m, memory: 64Mi }
   limits: { cpu: 500m, memory: 256Mi }

@@ -9,6 +9,9 @@ The proxy is a data-path trust boundary. Threats and mitigations:
 | **Backend unreachable → fail open** | `fail_mode=closed` turns an unreachable reputation/CRL backend into ERROR (blocked in enforce). |
 | **Rug-pull** — upstream silently changes tool defs after approval | Tool-def pinning + drift detection on `tools/list`. |
 | **Data exfiltration / injection via tool args** | Guardrail deny-patterns on tool arguments (shadow → enforce). |
+| **Bad work spreading between verified agents** | Opt-in Channel Monitor withholds, labels or limits shared work (shadow → enforce). A model makes the call, so expect some misses and false alarms. |
+| **Shared item that tries to talk the monitor into approving it** | The item is sent as quoted data, separate from the instructions, and only a strict true/false reply counts. This lowers the risk; it does not remove it. |
+| **Content sent to the monitor model** | Off by default, set per route, to an endpoint the operator chooses. Content is never logged. |
 | **Upstream spoof / MITM** | Deploy proxy↔upstream over mTLS or a private network; pin the anchor bundle. |
 | **Latency DoS** — slow upstream stalls the proxy | Per-request timeouts (30s buffered / 120s stream); threaded server. |
 | **Untrusted upstream server** | Server-trust gate (TrustScore threshold from config or Trust Index). |
