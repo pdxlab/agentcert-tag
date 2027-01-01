@@ -80,9 +80,6 @@ endpoint you configure. Nothing is sent to TrustModel.
 - Logs hold the verdict, action, item SHA-256 and the calling agent's ID, never content.
 - It checks `tools/call` and `resources/read` results, not prompts. In an object that
   holds a list of items, it checks the items and not the fields beside the list.
-- When enforcement changes `structuredContent`, the proxy removes that field and
-  returns a tool error (`isError: true`) with filtered text. It cannot guarantee
-  that rewritten data still satisfies the tool's advertised output schema.
 
 Measure detection and false alarms with your own model before enforcing:
 `python proxy/benchmarks/channel_eval.py --url … --model …`

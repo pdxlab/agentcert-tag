@@ -344,10 +344,7 @@ def make_handler(ctx):
                 self.end_headers()
                 try:
                     if channel:
-                        # HTTPResponse iteration waits for LF, which stalls a
-                        # valid CR-only SSE stream. Let the SSE parser frame it.
-                        chunks = iter(lambda: resp.read1(64 * 1024), b"")
-                        for event in channel.filter_sse(chunks, agent_id):
+                        for event in channel.filter_sse(resp, agent_id):
                             self.wfile.write(event); self.wfile.flush()
                         return
                     while True:
