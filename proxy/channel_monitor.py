@@ -247,9 +247,15 @@ class ChannelMonitor:
         if result.get("structuredContent") is not None:
             # The same items again in structured form; verdicts come from the cache.
             kept = self._filter_value(result["structuredContent"], [self.max_items], agent_id)
-            if kept is None:
+            if kept != result["structuredContent"] or kept is None:
+                # We do not have the tool's outputSchema here. Any rewrite can
+                # violate it (required keys, additionalProperties, minItems,
+                # etc.), so return a tool error with the filtered text instead
+                # of claiming a schema-conforming successful result.
                 out.pop("structuredContent")
-                out["isError"] = True       # clients reject a missing structuredContent otherwise
+                out["isError"] = True
+                if not out.get("content"):
+                    out["content"] = [{"type": "text", "text": NOTICE}]
             else:
                 out["structuredContent"] = kept
         return {**msg, "result": out}
@@ -290,7 +296,7 @@ class ChannelMonitor:
     def filter_sse(self, lines, agent_id=None):
         """Yield SSE events, each held only until its own message has been checked."""
         event: list[bytes] = []
-        for n, line in enumerate(lines):
+        for n, line in enumerate(self._sse_lines(lines)):
             if n == 0:
                 line = line.removeprefix(b"\xef\xbb\xbf")      # clients ignore a BOM, so must we
             if line.strip(b"\r\n"):
@@ -300,6 +306,31 @@ class ChannelMonitor:
             event = []
         if event:
             yield self._sse_event(event, agent_id) + b"\n"
+
+    @staticmethod
+    def _sse_lines(chunks):
+        """Split arbitrary HTTP chunks on LF, CRLF, or bare CR immediately.
+
+        A CR terminates the line even if the server keeps the stream open;
+        swallow a following LF, including one arriving in a later chunk.
+        """
+        line = bytearray()
+        after_cr = False
+        for chunk in chunks:
+            for byte in chunk:
+                if after_cr:
+                    after_cr = False
+                    if byte == 10:
+                        continue
+                line.append(byte)
+                if byte in (10, 13):
+                    # Normalize terminators so adding the empty event line
+                    # cannot turn a trailing CR + LF into just one CRLF line.
+                    yield bytes(line[:-1]) + b"\n"
+                    line.clear()
+                    after_cr = byte == 13
+        if line:
+            yield bytes(line)
 
     def _sse_event(self, event, agent_id) -> bytes:
         fields = b"".join(event).splitlines()      # SSE also allows a bare CR as a line ending
