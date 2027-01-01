@@ -4,7 +4,7 @@ The proxy is a data-path trust boundary. Threats and mitigations:
 
 | Threat | Mitigation |
 |---|---|
-| **Public-cert replay** — attacker presents a victim's public AgentCert | Header carriage requires a **proof-of-possession** (leaf-signed stapled assertion); mTLS carriage proven by TLS. |
+| **Public-cert replay** — attacker presents a victim's public AgentCert | Header carriage requires a **proof-of-possession** (leaf-signed stapled assertion); mTLS carriage is believed only with `TAG_TRUST_CARRIAGE_HEADER=true`, for a gateway that terminates mTLS and overwrites the header. |
 | **Revoked/expired cert still accepted** | Bounded-staleness revocation cache; expiry enforced before chain build; SLA must be ≤ issuance revocation propagation. |
 | **Backend unreachable → fail open** | `fail_mode=closed` turns an unreachable reputation/CRL backend into ERROR (blocked in enforce). |
 | **Rug-pull** — upstream silently changes tool defs after approval | Tool-def pinning + drift detection on `tools/list`. |

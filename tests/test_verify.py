@@ -61,10 +61,10 @@ def _pem(cert):
 
 def test_verified_with_score():
     anchors, leaf, _ = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     res = Verifier(ts).verify(_pem(leaf), carriage="mtls")
     assert res.verification_status == VerificationStatus.VERIFIED
-    assert res.trust_score.value == 812
+    assert res.trust_score.value == 87
     assert res.trust_score.tier == TrustTier.TRUSTED
     assert res.trust_score.source == "live"
     assert res.agent_id == "ans://acme/agent/prod"
@@ -100,17 +100,17 @@ def test_garbage_never_raises():
 
 def test_offline_score_from_cert_extension():
     # No backend score set; verifier falls back to the score baked into the cert.
-    anchors, leaf, _ = _pki(agent="ans://acme/agent/prod", score=640)
+    anchors, leaf, _ = _pki(agent="ans://acme/agent/prod", score=64)
     ts = InMemoryTrustSource(anchors)  # no set_score
     res = Verifier(ts).verify(_pem(leaf), carriage="mtls")
     assert res.verification_status == VerificationStatus.VERIFIED
-    assert res.trust_score.value == 640
+    assert res.trust_score.value == 64
     assert res.trust_score.tier == TrustTier.CAUTION
 
 
 def test_baked_score_marked_stale():
     # The offline fallback must be tagged so policy can tell it isn't live.
-    anchors, leaf, _ = _pki(agent="ans://acme/agent/prod", score=640)
+    anchors, leaf, _ = _pki(agent="ans://acme/agent/prod", score=64)
     res = Verifier(InMemoryTrustSource(anchors)).verify(_pem(leaf), carriage="mtls")
     assert res.trust_score.source == "cert_baked"
     assert res.trust_score.score_age_seconds is not None
@@ -118,7 +118,7 @@ def test_baked_score_marked_stale():
 
 def test_claimed_id_mismatch():
     anchors, leaf, _ = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 800)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 80)
     res = Verifier(ts).verify(_pem(leaf), claimed_agent_id="ans://someone/else/prod", carriage="mtls")
     assert res.verification_status == VerificationStatus.UNVERIFIED
 
@@ -147,7 +147,7 @@ def test_non_ca_issuer_rejected():
     non_ca = _sign("NotACA", ik.public_key(), root, rk, False, 1825)   # ca=False
     lk = ec.generate_private_key(ec.SECP256R1())
     leaf = _sign("ans://acme/agent/prod", lk.public_key(), non_ca, ik, False, 90,
-                 agent_uri="ans://acme/agent/prod", score=800)
+                 agent_uri="ans://acme/agent/prod", score=80)
     anchors = [c.public_bytes(serialization.Encoding.PEM).decode() for c in (root, non_ca)]
     res = Verifier(InMemoryTrustSource(anchors)).verify(_pem(leaf), carriage="mtls")
     assert res.verification_status == VerificationStatus.UNVERIFIED
@@ -161,17 +161,17 @@ def test_verified_with_ed25519_issuer():
     root = _sign("Root", rk.public_key(), None, rk, True, 3650)
     lk = ec.generate_private_key(ec.SECP256R1())
     leaf = _sign("ans://acme/ed/prod", lk.public_key(), root, rk, False, 90,
-                 agent_uri="ans://acme/ed/prod", score=800)
+                 agent_uri="ans://acme/ed/prod", score=80)
     anchors = [root.public_bytes(serialization.Encoding.PEM).decode()]
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/ed/prod", 800)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/ed/prod", 80)
     res = Verifier(ts).verify(_pem(leaf), carriage="mtls")
     assert res.verification_status == VerificationStatus.VERIFIED
-    assert res.trust_score.value == 800
+    assert res.trust_score.value == 80
 
 
 def test_attestation_signed():
     anchors, leaf, _ = _pki()
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 800)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 80)
     v = Verifier(ts, signing_key=ec.generate_private_key(ec.SECP256R1()))
     res = v.verify(_pem(leaf), carriage="mtls")
     assert res.attestation.signature is not None
@@ -183,7 +183,7 @@ def test_attestation_signed():
 
 def test_header_without_proof_fails_closed():
     anchors, leaf, _ = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     res = Verifier(ts).verify(_pem(leaf))  # default carriage=header, no proof
     assert res.verification_status == VerificationStatus.UNVERIFIED
     assert "proof-of-possession" in (res.detail or "")
@@ -191,7 +191,7 @@ def test_header_without_proof_fails_closed():
 
 def test_header_with_valid_proof_verifies():
     anchors, leaf, lk = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     proof = build_assertion(lk, "ans://acme/agent/prod")
     res = Verifier(ts).verify(_pem(leaf), proof=proof)
     assert res.verification_status == VerificationStatus.VERIFIED
@@ -201,7 +201,7 @@ def test_header_replayed_public_cert_without_key_rejected():
     # THE atttack: an attacker holds the victim's PUBLIC cert but not its key,
     # so it can only staple an assertion signed with a different key -> reject.
     anchors, leaf, _ = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     attacker_key = ec.generate_private_key(ec.SECP256R1())
     forged = build_assertion(attacker_key, "ans://acme/agent/prod")
     res = Verifier(ts).verify(_pem(leaf), proof=forged)
@@ -210,7 +210,7 @@ def test_header_replayed_public_cert_without_key_rejected():
 
 def test_pop_expired_rejected():
     anchors, leaf, lk = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     stale = build_assertion(lk, "ans://acme/agent/prod", now=int(time.time()) - 100000, ttl_s=60)
     res = Verifier(ts).verify(_pem(leaf), proof=stale)
     assert res.verification_status == VerificationStatus.UNVERIFIED
@@ -218,7 +218,7 @@ def test_pop_expired_rejected():
 
 def test_pop_subject_must_match_cert():
     anchors, leaf, lk = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     wrong = build_assertion(lk, "ans://acme/OTHER/prod")   # bound to a different id
     res = Verifier(ts).verify(_pem(leaf), proof=wrong)
     assert res.verification_status == VerificationStatus.UNVERIFIED
@@ -226,9 +226,45 @@ def test_pop_subject_must_match_cert():
 
 def test_pop_audience_binding():
     anchors, leaf, lk = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     proof = build_assertion(lk, "ans://acme/agent/prod", audience="https://gw.acme.com")
     ok = Verifier(ts).verify(_pem(leaf), proof=proof, audience="https://gw.acme.com")
     assert ok.verification_status == VerificationStatus.VERIFIED
     bad = Verifier(ts).verify(_pem(leaf), proof=proof, audience="https://evil.example")
     assert bad.verification_status == VerificationStatus.UNVERIFIED
+
+
+# ── 0-100 scale ──
+def test_tier_bands():
+    tiers = {75: "Trusted", 74: "Caution", 50: "Caution", 49: "Untrusted", 0: "Untrusted", 100: "Trusted"}
+    assert {s: TrustTier.from_score(s).value for s in tiers} == tiers
+    assert TrustTier.from_score(220) == TrustTier.UNKNOWN
+
+
+def test_score_on_the_old_scale_is_never_read_as_trusted():
+    """An old untrusted 220 must not clear a minimum of 75."""
+    anchors, leaf, _ = _pki(agent="ans://acme/agent/prod", score=220)
+    ts = InMemoryTrustSource(anchors)
+    res = Verifier(ts).verify(_pem(leaf), carriage="mtls")
+    assert res.verification_status == VerificationStatus.ERROR and res.trust_score.value is None
+    res = Verifier(ts, fail_mode=FailMode.OPEN).verify(_pem(leaf), carriage="mtls")
+    assert res.trust_score.value is None and res.trust_score.tier == TrustTier.UNKNOWN
+
+
+def test_live_zero_is_not_replaced_by_the_score_in_the_cert(monkeypatch):
+    from agentcert_tag import HttpTrustSource
+    anchors, leaf, _ = _pki(agent="ans://acme/agent/prod", score=87)
+    ts = HttpTrustSource("http://x", anchors)
+    monkeypatch.setattr(ts, "_get", lambda path: {"trust_score": 0, "status": "active"})
+    res = Verifier(ts).verify(_pem(leaf), carriage="mtls")
+    assert res.trust_score.value == 0 and res.trust_score.source == "live"
+
+
+def test_proof_can_be_passed_as_the_raw_header():
+    import base64
+    anchors, leaf, key = _pki(agent="ans://acme/agent/prod")
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
+    header = base64.urlsafe_b64encode(json.dumps(build_assertion(key, "ans://acme/agent/prod")).encode()).decode()
+    assert Verifier(ts).verify(_pem(leaf), proof=header).verification_status == VerificationStatus.VERIFIED
+    for bad in ("", "not base64!", "W10"):
+        assert Verifier(ts).verify(_pem(leaf), proof=bad).verification_status == VerificationStatus.UNVERIFIED

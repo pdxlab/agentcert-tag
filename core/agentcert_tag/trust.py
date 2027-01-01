@@ -103,7 +103,8 @@ class HttpTrustSource(TrustSource):
     def get_reputation(self, agent_id: str) -> Reputation:
         data = self._get(f"/v1/agentcert/reputation/{agent_id}/")
         return Reputation(
-            value=data.get("trust_score") or data.get("value"),
+            # Not `or`: a live score of 0 is a score, not a missing one.
+            value=data["trust_score"] if data.get("trust_score") is not None else data.get("value"),
             last_updated=data.get("last_updated"),
             fetched_at=time.time(),
         )

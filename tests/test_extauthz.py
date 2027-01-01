@@ -35,7 +35,7 @@ def _free_port():
     return port
 
 
-def _fixture(score=812):
+def _fixture(score=87):
     anchors, leaf, _lk = _pki(agent=AGENT, score=None)
     ad = tempfile.mkdtemp()
     apath = os.path.join(ad, "anchors.pem")
@@ -50,11 +50,11 @@ def _fixture(score=812):
 
 @contextlib.contextmanager
 def _server(extra_env):
-    apath, spath, leaf_b64 = _fixture(score=extra_env.pop("_score", 812))
+    apath, spath, leaf_b64 = _fixture(score=extra_env.pop("_score", 87))
     port = _free_port()
     env = dict(os.environ)
     env.update({"TAG_ANCHORS_PEM": apath, "TAG_SANDBOX_SEED": spath,
-                "TAG_PORT": str(port)})
+                "TAG_PORT": str(port), "TAG_TRUST_CARRIAGE_HEADER": "true"})
     env.update(extra_env)
     proc = subprocess.Popen([sys.executable, SERVER], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -91,7 +91,7 @@ def test_enforce_verified_allows():
         assert h["x-agentcert-verdict"] == "VERIFIED"
         assert h["x-agentcert-decision"] == "allow"
         assert h["x-agentcert-agent-id"] == AGENT
-        assert h["x-agentcert-trustscore"] == "812"
+        assert h["x-agentcert-trustscore"] == "87"
 
 
 def test_enforce_no_cert_denies():
@@ -111,8 +111,8 @@ def test_enforce_garbage_denies():
 
 
 def test_enforce_min_score_below_denies():
-    # Verified chain but score 812 < TAG_MIN_SCORE 900 -> deny.
-    with _server({"TAG_MODE": "enforce", "TAG_MIN_SCORE": "900"}) as (base, leaf):
+    # Verified chain but score 87 < TAG_MIN_SCORE 90 -> deny.
+    with _server({"TAG_MODE": "enforce", "TAG_MIN_SCORE": "90"}) as (base, leaf):
         code, h = _call(base, {"x-agent-cert": leaf, "x-agent-cert-carriage": "mtls"})
         assert code == 403
         assert h["x-agentcert-verdict"] == "VERIFIED"
@@ -126,3 +126,10 @@ def test_shadow_never_blocks_but_reports():
         assert code == 200
         assert h["x-agentcert-decision"] == "allow"
         assert h["x-agentcert-shadow-would"] == "deny"
+
+
+def test_caller_cannot_claim_mtls():
+    """A cert is public. Without its key, saying "mtls" in a header proves nothing."""
+    with _server({"TAG_MODE": "enforce", "TAG_TRUST_CARRIAGE_HEADER": ""}) as (base, leaf):
+        code, h = _call(base, {"x-agent-cert": leaf, "x-agent-cert-carriage": "mtls"})
+        assert code == 403 and h["x-agentcert-verdict"] == "UNVERIFIED"

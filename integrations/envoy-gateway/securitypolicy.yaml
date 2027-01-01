@@ -101,7 +101,7 @@ spec:
     headersToExtAuth:
       - x-agent-cert           # base64 PEM leaf (the AgentCert)
       - x-agent-cert-proof     # stapled proof-of-possession (for header carriage)
-      - x-agent-cert-carriage  # "header" (default) or "mtls"
+      - x-agent-cert-carriage  # used only with TAG_TRUST_CARRIAGE_HEADER=true
       - x-agent-id             # claimed ANS id, cross-checked to the cert SAN
     http:
       backendRefs:
@@ -115,7 +115,7 @@ spec:
       headersToBackend:
         - x-agentcert-verdict       # VERIFIED / REVOKED / UNVERIFIED / EXPIRED / ERROR
         - x-agentcert-agent-id      # ans://<org>/<agent>/<env>
-        - x-agentcert-trustscore    # 0-1000 live TrustScore
+        - x-agentcert-trustscore    # 0-100 live TrustScore
         - x-agentcert-tier          # Trusted / Caution / Untrusted / Unknown
         - x-agentcert-decision      # allow / deny
         - x-agentcert-shadow-would  # what enforce *would* do (shadow visibility)

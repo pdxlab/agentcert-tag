@@ -17,13 +17,20 @@ openssl ecparam -name prime256v1 -genkey -noout -out "$tmp/key.pem" 2>/dev/null
 openssl req -new -key "$tmp/key.pem" -subj "/CN=agent" -out "$tmp/csr.pem" 2>/dev/null
 csr=$(python3 -c "import json,sys; print(json.dumps(open('$tmp/csr.pem').read()))")
 resp=$(curl -s -X POST "$MOCK/v1/agentcert/issue/" -H 'Content-Type: application/json' \
-  -d "{\"agent_uri\":\"${AGENT}\",\"csr_pem\":${csr},\"initial_score\":812}")
+  -d "{\"agent_uri\":\"${AGENT}\",\"csr_pem\":${csr},\"initial_score\":87}")
 echo "$resp" | python3 -c "import json,sys;d=json.load(sys.stdin);print('    serial',d['serial_hex'][:16]+'...')"
 leaf=$(echo "$resp" | python3 -c "import json,sys;print(json.load(sys.stdin)['cert_pem'])")
 token=$(printf '%s' "$leaf" | base64 | tr -d '\n')
 
-echo "==> 2. Call through Kong presenting the cert"
-curl -s -o /dev/null -D - "$KONG/get" -H "X-AgentCert-Token: ${token}" | \
+echo "==> 2. Call through Kong with the cert and proof that we hold its key"
+now=$(date +%s)
+payload="{\"exp\":$((now + 120)),\"iat\":${now},\"sub\":\"${AGENT}\"}"
+sig=$(printf '%s' "$payload" | openssl dgst -sha256 -sign "$tmp/key.pem" | base64 | tr -d '\n')
+proof=$(PAYLOAD="$payload" SIG="$sig" python3 -c '
+import base64, json, os
+b64u = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+print(b64u(json.dumps({"payload": b64u(os.environ["PAYLOAD"].encode()), "sig": os.environ["SIG"]}).encode()))')
+curl -s -o /dev/null -D - "$KONG/get" -H "X-AgentCert-Token: ${token}" -H "X-AgentCert-Proof: ${proof}" | \
   grep -i -E 'x-agentcert|HTTP/' || true
 
 echo "==> 3. Kong log line (the aha moment):"

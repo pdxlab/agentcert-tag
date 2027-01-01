@@ -27,14 +27,14 @@ local function extract_credential(conf)
   end
   local token = kong.request.get_header(conf.credential_header)
   if token then
-    return token, "header"
+    return token, "header", kong.request.get_header("X-AgentCert-Proof")
   end
   return nil, nil
 end
 
 -- Ask TAG's verify core for a decision. Cached by credential fingerprint so we
 -- do not round-trip per request (FR-9).
-local function verify(conf, credential, carriage)
+local function verify(conf, credential, carriage, proof)
   local httpc = http.new()
   httpc:set_timeout(250)  -- NFR-1 cache-miss budget
   local headers = { ["Content-Type"] = "application/json" }
@@ -44,7 +44,7 @@ local function verify(conf, credential, carriage)
   local res, err = httpc:request_uri(conf.verify_url, {
     method = "POST",
     headers = headers,
-    body = cjson.encode({ credential = credential, carriage = carriage }),
+    body = cjson.encode({ credential = credential, carriage = carriage, proof = proof }),
   })
   if not res or res.status ~= 200 then
     return nil, err or ("verify http " .. tostring(res and res.status))
@@ -53,7 +53,7 @@ local function verify(conf, credential, carriage)
 end
 
 function AgentCertTAG:access(conf)
-  local credential, carriage = extract_credential(conf)
+  local credential, carriage, proof = extract_credential(conf)
 
   local result
   if not credential then
@@ -62,9 +62,11 @@ function AgentCertTAG:access(conf)
                trust_score = { value = nil, tier = "Unknown" },
                detail = "no credential presented" }
   else
-    local cache_key = "agentcert:" .. ngx.md5(credential)
+    -- The proof is part of the key: a cert is public, so a verdict earned with one
+    -- caller's proof must not be reused for a caller who only has the cert.
+    local cache_key = "agentcert:" .. ngx.md5(credential .. "|" .. carriage .. "|" .. (proof or ""))
     local cached, err = kong.cache:get(cache_key, { ttl = conf.cache_ttl },
-      verify, conf, credential, carriage)
+      verify, conf, credential, carriage, proof)
     if err or not cached then
       -- Backend unreachable: apply fail policy (NFR-2).
       if conf.fail_mode == "closed" then

@@ -32,6 +32,15 @@ def _b64u_decode(s: str) -> bytes:
     return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
 
 
+def decode_proof(header: Optional[str]) -> Optional[dict]:
+    """A proof as carried in an HTTP header (base64url JSON), or None if unreadable."""
+    try:
+        proof = json.loads(_b64u_decode(header))
+    except Exception:
+        return None
+    return proof if isinstance(proof, dict) else None
+
+
 def _sign(private_key, message: bytes) -> bytes:
     if isinstance(private_key, ec.EllipticCurvePrivateKey):
         return private_key.sign(message, ec.ECDSA(hashes.SHA256()))

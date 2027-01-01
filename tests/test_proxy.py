@@ -45,7 +45,7 @@ def test_inbound_no_credential_shadow_allows_enforce_blocks():
 
 def test_inbound_valid_cert_passes_enforce():
     anchors, leaf, lk = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     v = Verifier(ts)
     proof = build_assertion(lk, "ans://acme/agent/prod")
     allow, status = proxy.inbound_decision(v, _headers(_pem(leaf), proof=proof), mode="enforce")
@@ -55,7 +55,7 @@ def test_inbound_valid_cert_passes_enforce():
 def test_inbound_replayed_cert_without_key_blocked_in_enforce():
     from cryptography.hazmat.primitives.asymmetric import ec
     anchors, leaf, _ = _pki(agent="ans://acme/agent/prod")
-    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 812)
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
     v = Verifier(ts)
     forged = build_assertion(ec.generate_private_key(ec.SECP256R1()), "ans://acme/agent/prod")
     allow, status = proxy.inbound_decision(v, _headers(_pem(leaf), proof=forged), mode="enforce")
@@ -64,11 +64,11 @@ def test_inbound_replayed_cert_without_key_blocked_in_enforce():
 
 # ── outbound server-trust decision ──
 def test_server_trust_decision():
-    assert proxy.server_trust_decision(300, min_score=0, mode="enforce")[0] is True   # gate off
-    assert proxy.server_trust_decision(800, min_score=700, mode="enforce")[0] is True
-    assert proxy.server_trust_decision(600, min_score=700, mode="enforce")[0] is False
-    assert proxy.server_trust_decision(600, min_score=700, mode="shadow")[0] is True   # shadow never blocks
-    assert proxy.server_trust_decision(None, min_score=700, mode="enforce")[0] is False
+    assert proxy.server_trust_decision(30, min_score=0, mode="enforce")[0] is True   # gate off
+    assert proxy.server_trust_decision(80, min_score=70, mode="enforce")[0] is True
+    assert proxy.server_trust_decision(60, min_score=70, mode="enforce")[0] is False
+    assert proxy.server_trust_decision(60, min_score=70, mode="shadow")[0] is True   # shadow never blocks
+    assert proxy.server_trust_decision(None, min_score=70, mode="enforce")[0] is False
 
 
 # ── routing (TRUS-2033) ──
@@ -91,5 +91,29 @@ def test_guardrail_scan():
 # ── discovery / server score (TRUS-2035/2038) ──
 def test_trust_index_static_and_unknown():
     idx = proxy.TrustIndex(None)
-    assert idx.score(proxy.Upstream({"url": "u", "server_score": 800})) == 800
+    assert idx.score(proxy.Upstream({"url": "u", "server_score": 80})) == 80
     assert idx.score(proxy.Upstream({"url": "u"})) is None
+
+
+# ── no trust anchors ──
+def test_starts_without_anchors_in_shadow_only(monkeypatch):
+    import pytest
+    monkeypatch.delenv("TAG_ANCHORS_PEM", raising=False)
+    assert proxy._build_verifier("shadow") is None
+    assert proxy.inbound_verify(None, {}, mode="shadow") == (True, "NOT_CHECKED", None)
+    with pytest.raises(SystemExit):
+        proxy._build_verifier("enforce")
+
+
+def test_old_scale_settings_are_refused():
+    import pytest
+    for bad in ({"min_score": 700}, {"server_score": 812}):
+        with pytest.raises(ValueError, match="0-100"):
+            proxy.Upstream({"url": "u", **bad})
+
+
+def test_caller_cannot_claim_mtls():
+    anchors, leaf, _ = _pki(agent="ans://acme/agent/prod")
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
+    allow, status = proxy.inbound_decision(Verifier(ts), _headers(_pem(leaf), carriage="mtls"), mode="enforce")
+    assert allow is False and status == "UNVERIFIED"

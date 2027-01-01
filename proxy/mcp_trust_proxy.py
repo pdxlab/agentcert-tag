@@ -38,6 +38,9 @@ from agentcert_tag import VerificationStatus  # noqa: E402
 from channel_monitor import ChannelMonitor  # noqa: E402
 
 log = logging.getLogger("mcp-trust-proxy")
+# A caller can set any header, so "mtls" is believed only when the operator says
+# the gateway in front terminates mTLS and overwrites this header itself.
+TRUST_CARRIAGE_HEADER = os.environ.get("TAG_TRUST_CARRIAGE_HEADER", "").lower() in ("1", "true")
 DEFAULT_BLOCK_ON = frozenset({"UNVERIFIED", "REVOKED", "EXPIRED"})
 
 
@@ -52,6 +55,9 @@ class Upstream:
         self.server_score = d.get("server_score")           # static score, or None
         self.ans_name = d.get("ans_name")                    # for Trust Index lookup
         self.channel_monitor = d.get("channel_monitor")      # opt-in (TRUS-3034)
+        for name, value in (("min_score", self.min_score), ("server_score", self.server_score)):
+            if value is not None and not 0 <= value <= 100:
+                raise ValueError(f"{name} is {value}, but TrustScore is 0-100. The old 750 is now 75.")
 
 
 class Config:
@@ -202,11 +208,14 @@ def inbound_decision(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON)
 
 def inbound_verify(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON):
     """(allow, status, agent_id). agent_id is set only when the agent is VERIFIED."""
+    if verifier is None:        # no trust anchors configured; only possible in shadow
+        return True, "NOT_CHECKED", None
     cert, agent_id = extract_cert_pem(headers), None
     if cert is None:
         status = VerificationStatus.UNVERIFIED.value
     else:
-        res = verifier.verify(cert, carriage=_header(headers, "x-agentcert-carriage", "header"), proof=_proof(headers))
+        carriage = _header(headers, "x-agentcert-carriage", "header") if TRUST_CARRIAGE_HEADER else "header"
+        res = verifier.verify(cert, carriage=carriage, proof=_proof(headers))
         status = res.verification_status.value
         if res.verification_status == VerificationStatus.VERIFIED:
             agent_id = res.agent_id
@@ -377,12 +386,15 @@ def make_handler(ctx):
     return Handler
 
 
-def _build_verifier():
+def _build_verifier(mode):
     from cryptography.hazmat.primitives.asymmetric import ec
     from agentcert_tag import HttpTrustSource, InMemoryTrustSource, Mode, FailMode, Verifier
     path = os.environ.get("TAG_ANCHORS_PEM")
     if not path:
-        raise SystemExit("TAG_ANCHORS_PEM must point at the trust-anchor bundle")
+        if mode == "enforce":
+            raise SystemExit("enforce mode needs TAG_ANCHORS_PEM, the trust-anchor bundle, to verify agents")
+        log.warning(json.dumps({"evt": "identity_off", "reason": "TAG_ANCHORS_PEM is not set; agents are not verified"}))
+        return None
     for _ in range(50):
         if os.path.exists(path) and os.path.getsize(path) > 0:
             break
@@ -406,7 +418,7 @@ def main():
     cfg = Config.load()
     if not cfg.upstreams:
         raise SystemExit("configure at least one upstream (MCP_PROXY_CONFIG or MCP_PROXY_UPSTREAM)")
-    ctx = {"cfg": cfg, "verifier": _build_verifier(), "pins": ToolPins(),
+    ctx = {"cfg": cfg, "verifier": _build_verifier(cfg.mode), "pins": ToolPins(),
            "index": TrustIndex(cfg.trust_index_url), "stats": Stats()}
     log.info(json.dumps({"evt": "start", "mode": cfg.mode, "port": cfg.port,
                          "upstreams": [(u.path, u.url) for u in cfg.upstreams]}))

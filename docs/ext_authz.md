@@ -27,8 +27,11 @@ path. The sidecar reads:
 | `x-agent-cert-audience`    | PoP audience, optional                              |
 
 > Header names are configurable (`TAG_CERT_HEADER`, …). If the gateway already
-> terminates mTLS with the agent's cert, set `x-agent-cert-carriage: mtls` and the
-> stapled proof-of-possession is not required (the handshake proved possession).
+> terminates mTLS with the agent's cert, have it **overwrite** `x-agent-cert-carriage`
+> with `mtls` on every request and start the sidecar with
+> `TAG_TRUST_CARRIAGE_HEADER=true`. The proof is then not required (the handshake
+> proved possession). Without that setting the header is ignored, because a caller
+> could send it too.
 
 It returns **`200` (allow)** or **`403` (deny)**, plus verdict headers on *both*
 outcomes so your policy/logs get full context:
@@ -37,7 +40,7 @@ outcomes so your policy/logs get full context:
 |-----------------------------|----------------|
 | `x-agentcert-verdict`       | `VERIFIED` / `REVOKED` / `UNVERIFIED` / `EXPIRED` / `ERROR` |
 | `x-agentcert-agent-id`      | `ans://acme/agent/prod` |
-| `x-agentcert-trustscore`    | `812` |
+| `x-agentcert-trustscore`    | `87` |
 | `x-agentcert-tier`          | `Trusted` / `Caution` / `Untrusted` / `Unknown` |
 | `x-agentcert-score-source`  | `live` / `cert_baked` / `none` |
 | `x-agentcert-mode`          | `shadow` / `enforce` |
@@ -45,7 +48,8 @@ outcomes so your policy/logs get full context:
 | `x-agentcert-decision`      | `allow` / `deny` |
 
 In `enforce`, `VERIFIED` allows and everything else denies. Set `TAG_MIN_SCORE=N`
-to additionally require `trust_score >= N`.
+to additionally require `trust_score >= N`. Scores are 0–100; 75 is the
+trustworthy cut-off.
 
 ## Run the sidecar
 

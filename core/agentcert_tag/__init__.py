@@ -10,7 +10,7 @@ from .models import (
     VerificationResult,
     VerificationStatus,
 )
-from .pop import build_assertion
+from .pop import build_assertion, decode_proof
 from .trust import HttpTrustSource, InMemoryTrustSource, Reputation, TrustSource
 from .verify import Carriage, DEFAULT_REVOCATION_MAX_STALENESS_S, FailMode, Mode, Verifier
 
@@ -19,5 +19,5 @@ __all__ = [
     "Verifier", "Mode", "FailMode", "Carriage", "DEFAULT_REVOCATION_MAX_STALENESS_S",
     "TrustSource", "HttpTrustSource", "InMemoryTrustSource", "Reputation",
     "VerificationResult", "VerificationStatus", "TrustScore", "TrustTier", "Attestation",
-    "build_assertion",
+    "build_assertion", "decode_proof",
 ]

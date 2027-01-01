@@ -19,12 +19,22 @@ to import, just a hop in front.
 
 **Shadow by default** (decide + log, block nothing). Set `TAG_MODE=enforce` to block.
 
-## Quickstart — configure your trust anchors first
+## Quickstart
+```bash
+docker run -p 8081:8081 \
+  -e MCP_PROXY_UPSTREAM=http://your-mcp-server:9000/mcp \
+  ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.2.0
+# point your MCP client at http://localhost:8081 instead of the server
+```
+
+That runs in shadow mode with rug-pull checks, guardrails and Channel Monitor
+available. Agent identity is not checked until you add a trust-anchor bundle:
+
 ```bash
 docker run -p 8081:8081 \
   -e MCP_PROXY_UPSTREAM=http://your-mcp-server:9000/mcp \
   -e TAG_ANCHORS_PEM=/anchors/roots.pem -v $PWD/anchors:/anchors:ro \
-  ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1
+  ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.2.0
 # point your MCP client at http://localhost:8081 instead of the server
 ```
 
@@ -96,9 +106,10 @@ Measure detection and false alarms with your own model before enforcing:
 | `MCP_PROXY_CONFIG` | path to a JSON config (multi-upstream, guardrails, Channel Monitor) |
 | `TAG_MODE` | `shadow` (default) / `enforce` |
 | `TAG_FAIL_MODE` | `closed` (default) / `open` |
-| `MCP_PROXY_MIN_SERVER_SCORE` | block upstreams below this score (0 = off) |
+| `MCP_PROXY_MIN_SERVER_SCORE` | block upstreams below this score, 0–100 (0 = off) |
 | `MCP_PROXY_TRUST_INDEX_URL` | Trust Index API base for live server scores |
-| `TAG_ANCHORS_PEM` | trust-anchor bundle for cert-chain validation |
+| `TAG_ANCHORS_PEM` | trust-anchor bundle for verifying agents. Without it agents are logged as `NOT_CHECKED`; enforce mode won't start |
+| `TAG_TRUST_CARRIAGE_HEADER` | `true` only when a gateway in front terminates mTLS and overwrites `X-AgentCert-Carriage` (default off) |
 | `TRUSTMODEL_BASE_URL` | live Reputation/CRL backend (else offline cert-baked scores) |
 
 ## Performance — the trust tax
@@ -111,4 +122,4 @@ A co-located dev harness is also here: [`benchmarks/`](benchmarks/README.md)
 
 Security: [`THREAT_MODEL.md`](THREAT_MODEL.md).
 
-Proxy release procedure: [Publishing](PUBLISHING.md). Version 0.1.1 requires the release workflow to complete before use.
+Proxy release procedure: [Publishing](PUBLISHING.md). Version 0.2.0 is available once its release workflow completes.

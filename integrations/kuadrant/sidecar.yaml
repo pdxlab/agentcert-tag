@@ -35,8 +35,8 @@ spec:
             # "enforce" only after you've reviewed the shadow verdicts.
             - name: TAG_MODE
               value: "shadow"
-            # - name: TAG_MIN_SCORE   # optional enforce floor, e.g. "600"
-            #   value: "600"
+            # - name: TAG_MIN_SCORE   # optional enforce floor, e.g. "75"
+            #   value: "75"
           readinessProbe:
             httpGet:
               path: /healthz
