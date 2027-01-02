@@ -11,6 +11,12 @@ jobs:
         with: { python-version: "3.12" }
       - run: pip install -r core/requirements.txt pytest lupa
       - run: python -m pytest tests/ -q
+  kong-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./demo/e2e.sh
   lua-lint:
     runs-on: ubuntu-latest
     steps:

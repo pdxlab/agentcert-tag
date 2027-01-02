@@ -30,8 +30,9 @@ proof=$(PAYLOAD="$payload" SIG="$sig" python3 -c '
 import base64, json, os
 b64u = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
 print(b64u(json.dumps({"payload": b64u(os.environ["PAYLOAD"].encode()), "sig": os.environ["SIG"]}).encode()))')
-curl -s -o /dev/null -D - "$KONG/get" -H "X-AgentCert-Token: ${token}" -H "X-AgentCert-Proof: ${proof}" | \
-  grep -i -E 'x-agentcert|HTTP/' || true
+echo "    what the upstream received from Kong:"
+curl -s "$KONG/" -H "X-AgentCert-Token: ${token}" -H "X-AgentCert-Proof: ${proof}" | \
+  grep -E 'x-agentcert-(status|score|tier)' || true
 
 echo "==> 3. Kong log line (the aha moment):"
 docker compose logs --since 10s kong 2>/dev/null | grep agentcert-tag | tail -3 || \

@@ -1,0 +1,18 @@
+# The same demo with blocking on. An unlisted verdict is logged and let through.
+_format_version: "3.0"
+
+services:
+  - name: upstream-agent-api
+    url: http://upstream:8000
+    routes:
+      - name: agent-route
+        paths: ["/"]
+    plugins:
+      - name: agentcert-tag
+        config:
+          verify_url: "http://agentcert-tag-sidecar:8080/verify"
+          mode: "enforce"
+          credential_header: "X-AgentCert-Token"
+          cache_ttl: 300
+          fail_mode: "closed"
+          block_on: ["UNVERIFIED", "EXPIRED", "REVOKED", "ERROR"]

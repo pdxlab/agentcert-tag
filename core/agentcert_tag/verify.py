@@ -40,6 +40,7 @@ from .trust import Reputation, TrustSource
 DEFAULT_REVOCATION_MAX_STALENESS_S = 300
 DEFAULT_SCORE_TTL_S = 300  # FR-9 default 5 min
 DEFAULT_POP_MAX_AGE_S = 300  # reject stapled assertions older than this (replay window)
+POP_MAX_CLOCK_SKEW_S = 60    # a later "iat" would stretch that window
 
 
 class Carriage:
@@ -325,7 +326,7 @@ class Verifier:
         exp, iat = claims.get("exp"), claims.get("iat")
         if not isinstance(exp, (int, float)) or now > exp:
             return False, "proof expired"
-        if not isinstance(iat, (int, float)) or (now - iat) > DEFAULT_POP_MAX_AGE_S:
+        if not isinstance(iat, (int, float)) or not -POP_MAX_CLOCK_SKEW_S <= now - iat <= DEFAULT_POP_MAX_AGE_S:
             return False, "proof outside freshness window"
         if audience is not None and claims.get("aud") != audience:
             return False, "proof audience mismatch"

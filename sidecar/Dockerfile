@@ -2,7 +2,8 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-COPY core/ /app/core/
+# server.py adds ../core to its path, so this has to sit beside /app.
+COPY core/ /core/
 COPY sidecar/server.py /app/server.py
 RUN pip install --no-cache-dir "cryptography>=42"
 
