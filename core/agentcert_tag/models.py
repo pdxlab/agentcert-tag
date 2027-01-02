@@ -28,12 +28,13 @@ class TrustTier(str, enum.Enum):
     @classmethod
     def from_score(cls, score: Optional[int]) -> "TrustTier":
         # Bands are intentionally simple and documented so a customer can
-        # reason about what a tier means without reading our source.
-        if score is None:
+        # reason about what a tier means without reading our source. TrustScore
+        # is 0-100 and 75 is the trustworthy cut-off.
+        if score is None or not 0 <= score <= 100:
             return cls.UNKNOWN
-        if score >= 750:
+        if score >= 75:
             return cls.TRUSTED
-        if score >= 500:
+        if score >= 50:
             return cls.CAUTION
         return cls.UNTRUSTED
 

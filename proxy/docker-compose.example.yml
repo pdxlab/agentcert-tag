@@ -1,7 +1,7 @@
 # Self-hosted trust proxy in front of your MCP server.
 services:
   mcp-trust-proxy:
-    image: ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1
+    image: ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.2.0
     ports: ["8081:8081"]
     environment:
       TAG_MODE: shadow                       # shadow (log) -> enforce (block)

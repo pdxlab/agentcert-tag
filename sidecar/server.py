@@ -30,7 +30,9 @@ Config via env:
   TAG_AGENT_ID_HEADER      claimed agent id (optional)   (default x-agent-id)
   TAG_AUDIENCE_HEADER      PoP audience (optional)       (default x-agent-cert-audience)
   TAG_CARRIAGE_HEADER      header|mtls                   (default x-agent-cert-carriage)
-  TAG_MIN_SCORE            enforce: require score >= N to allow (default: VERIFIED alone)
+  TAG_TRUST_CARRIAGE_HEADER=true   believe "mtls" in that header. Only when your gateway
+                           terminates mTLS and always overwrites it (default: off)
+  TAG_MIN_SCORE            enforce: require score >= N (0-100) to allow (default: VERIFIED alone)
 """
 import base64
 import json
@@ -55,8 +57,14 @@ PROOF_HEADER = os.environ.get("TAG_PROOF_HEADER", "x-agent-cert-proof").lower()
 AGENT_ID_HEADER = os.environ.get("TAG_AGENT_ID_HEADER", "x-agent-id").lower()
 AUDIENCE_HEADER = os.environ.get("TAG_AUDIENCE_HEADER", "x-agent-cert-audience").lower()
 CARRIAGE_HEADER = os.environ.get("TAG_CARRIAGE_HEADER", "x-agent-cert-carriage").lower()
+# A caller can set any header, so "mtls" is believed only when the operator says
+# the gateway in front terminates mTLS and overwrites this header itself.
+TRUST_CARRIAGE_HEADER = os.environ.get("TAG_TRUST_CARRIAGE_HEADER", "").lower() in ("1", "true")
 _min = os.environ.get("TAG_MIN_SCORE")
 MIN_SCORE = int(_min) if _min not in (None, "") else None
+if MIN_SCORE is not None and not 0 <= MIN_SCORE <= 100:
+    raise SystemExit(f"TAG_MIN_SCORE is {MIN_SCORE}, but TrustScore is 0-100. "
+                     "The old 750 is now 75.")
 
 
 def _anchors():
@@ -180,7 +188,7 @@ class Handler(BaseHTTPRequestHandler):
             result = VERIFIER.verify(
                 pem,
                 claimed_agent_id=get(AGENT_ID_HEADER),
-                carriage=get(CARRIAGE_HEADER, "header"),
+                carriage=get(CARRIAGE_HEADER, "header") if TRUST_CARRIAGE_HEADER else "header",
                 proof=get(PROOF_HEADER),
                 audience=get(AUDIENCE_HEADER),
             )

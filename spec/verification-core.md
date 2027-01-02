@@ -30,8 +30,9 @@ disagree, this spec wins.
    (default 300 s). On backend miss, fall back to the score baked into the cert
    extension (`OID 1.3.6.1.4.1.58888.1.1`). If neither is available, mark *score
    unknown*.
-7. **Tier band.** `>= 750 → Trusted`, `>= 500 → Caution`, else `Untrusted`;
-   unknown score → `Unknown`.
+7. **Tier band.** TrustScore is 0–100. `>= 75 → Trusted`, `>= 50 → Caution`, else
+   `Untrusted`; unknown score → `Unknown`. A score outside 0–100 is *score
+   unknown*: it may come from a certificate issued on the retired 0–1000 scale.
 8. **Fail policy.** If revocation OR score is unknown (backend unreachable, no
    usable cache):
    - `fail_mode = closed` (default for regulated) → `ERROR`.
@@ -48,7 +49,7 @@ disagree, this spec wins.
   "agent_id": "ans://owner/name/environment",
   "cert_valid": true,
   "cert_expiry": "2026-11-22T00:00:00Z",
-  "trust_score": { "value": 812, "tier": "Trusted", "last_updated": null, "score_age_seconds": 340 },
+  "trust_score": { "value": 87, "tier": "Trusted", "last_updated": null, "score_age_seconds": 340 },
   "attestation": { "signed_by": "trustmodel-verifier-v1", "signature": "base64", "verified_at": "..." },
   "cache_hit": true
 }

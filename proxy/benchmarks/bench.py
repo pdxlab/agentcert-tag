@@ -123,7 +123,7 @@ def main():
     env_mock = dict(os.environ, MOCK_PORT=str(mock_port))
     mock = subprocess.Popen([sys.executable, MOCK], env=env_mock,
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    env_proxy = dict(os.environ, MCP_PROXY_PORT=str(proxy_port), TAG_MODE="shadow",
+    env_proxy = dict(os.environ, MCP_PROXY_PORT=str(proxy_port), TAG_MODE="shadow", TAG_TRUST_CARRIAGE_HEADER="true",
                      TAG_ANCHORS_PEM=apath, MCP_PROXY_UPSTREAM=f"http://127.0.0.1:{mock_port}/")
     proxy = subprocess.Popen([sys.executable, PROXY], env=env_proxy,
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

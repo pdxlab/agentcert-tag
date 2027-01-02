@@ -29,6 +29,7 @@ from .models import (
     VerificationStatus,
 )
 from .oids import ANS_URI_SCHEME, OID_TRUSTSCORE
+from .pop import decode_proof
 from .trust import Reputation, TrustSource
 
 # Maximum age a cached revocation answer may reach before it is treated as
@@ -62,6 +63,16 @@ class FailMode:
 class Mode:
     SHADOW = "shadow"    # default on install: decide + log, never influence enforcement
     ENFORCE = "enforce"  # host policy engine may act on the result
+
+
+def _in_range(value):
+    """The score if it is on the 0-100 scale, else None.
+
+    Certificates issued on the old 0-1000 scale are still in use. Read as 0-100,
+    an old 220 (untrusted) would clear a minimum of 75, so an out-of-range score
+    counts as no score and the fail policy decides."""
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100
+    return value if ok else None
 
 
 class _TTLCache:
@@ -308,6 +319,8 @@ class Verifier:
         """Verify a stapled proof-of-possession: the presenter signed a fresh,
         identity-bound assertion with the leaf private key (see pop.py). Only the
         real key-holder can produce it, which defeats public-cert replay."""
+        if isinstance(proof, str):      # straight from an HTTP header
+            proof = decode_proof(proof)
         if not isinstance(proof, dict) or "payload" not in proof or "sig" not in proof:
             return False, "missing stapled assertion (header carriage requires proof-of-possession)"
         try:
@@ -374,7 +387,8 @@ class Verifier:
                 self._score_cache.put(agent_id, rep)
             except Exception:
                 rep = None
-        if rep is None or rep.value is None:
+        live = _in_range(rep.value) if rep is not None else None
+        if live is None:
             # Offline fallback: score baked into the cert at issuance time. It is
             # frozen and may be stale, so stamp its provenance + a synthetic age
             # (from the cert's notBefore) and never present it as a live posture.
@@ -387,7 +401,7 @@ class Verifier:
                               last_updated=leaf.not_valid_before_utc.isoformat(),
                               score_age_seconds=baked_age, source="cert_baked"), cache_hit, unknown
         age = int(time.time() - rep.fetched_at)
-        return (TrustScore(value=rep.value, tier=TrustTier.from_score(rep.value),
+        return (TrustScore(value=live, tier=TrustTier.from_score(live),
                            last_updated=rep.last_updated, score_age_seconds=age,
                            source="live"),
                 cache_hit, unknown)
@@ -397,7 +411,8 @@ class Verifier:
         try:
             ext = leaf.extensions.get_extension_for_oid(x509.ObjectIdentifier(OID_TRUSTSCORE))
             import json
-            return int(json.loads(bytes(ext.value.value).decode()).get("value"))
+            value = _in_range(json.loads(bytes(ext.value.value).decode()).get("value"))
+            return None if value is None else int(value)
         except Exception:
             return None
 

@@ -8,12 +8,12 @@
     "source": "github",
     "subfolder": "proxy"
   },
-  "version": "0.1.1",
+  "version": "0.2.0",
   "websiteUrl": "https://trustmodel.ai/verify",
   "packages": [
     {
       "registryType": "oci",
-      "identifier": "ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.1.1",
+      "identifier": "ghcr.io/pdxlab/agentcert-tag/mcp-trust-proxy:0.2.0",
       "transport": {
         "type": "streamable-http",
         "url": "http://localhost:8081"
@@ -31,12 +31,12 @@
           "name": "--mount",
           "description": "Mount the trust-anchor bundle the verifier validates certs against",
           "value": "type=bind,src={anchors_path},dst=/anchors/roots.pem,ro=true",
-          "isRequired": true,
+          "isRequired": false,
           "variables": {
             "anchors_path": {
               "description": "Host path to your trust-anchor PEM bundle",
               "format": "filepath",
-              "isRequired": true
+              "isRequired": false
             }
           }
         }
@@ -49,9 +49,8 @@
         },
         {
           "name": "TAG_ANCHORS_PEM",
-          "description": "Path to the mounted trust-anchor bundle",
-          "isRequired": true,
-          "default": "/anchors/roots.pem"
+          "description": "Path to the mounted trust-anchor bundle, e.g. /anchors/roots.pem. Needed to verify agents and for enforce mode",
+          "isRequired": false
         },
         {
           "name": "TAG_MODE",
