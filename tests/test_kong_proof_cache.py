@@ -37,7 +37,9 @@ def _plugin():
                 return state.cache[key]
             end},
             ctx = {shared = {}},
-            service = {request = {set_header = function() end}},
+            service = {request = {
+                set_header = function(k, v) state.headers[k] = v end,
+                clear_header = function(k) state.headers[k] = nil end}},
             log = {notice = function() end},
             response = {exit = function(status, body) state.blocked = status end}
         }
@@ -85,3 +87,13 @@ def test_mtls_keeps_existing_result_cache():
     plugin.access(plugin, conf)
     assert state.calls == 1 and state.cache_calls == 2
     assert lua.globals().kong.ctx.shared.agentcert.verification_status == 'VERIFIED'
+
+
+def test_callers_own_score_header_never_reaches_the_upstream():
+    lua, plugin, state, conf = _plugin()
+    conf.mode = 'shadow'
+    state.headers['X-AgentCert-Token'] = None
+    state.headers['X-AgentCert-Score'] = '100'
+    plugin.access(plugin, conf)
+    assert state.headers['X-AgentCert-Status'] == 'UNVERIFIED'
+    assert state.headers['X-AgentCert-Score'] is None

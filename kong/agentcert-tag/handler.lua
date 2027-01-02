@@ -89,6 +89,7 @@ function AgentCertTAG:access(conf)
   end
 
   local ts = result.trust_score or {}
+  if type(ts.value) ~= "number" then ts.value = nil end  -- a JSON null decodes to userdata, not nil
 
   -- FR-13: expose the result to Kong's native policy engine + downstream.
   kong.ctx.shared.agentcert = result
@@ -97,6 +98,9 @@ function AgentCertTAG:access(conf)
   kong.service.request.set_header("X-AgentCert-Tier", ts.tier or "Unknown")
   if ts.value ~= nil then
     kong.service.request.set_header("X-AgentCert-Score", tostring(ts.value))
+  else
+    -- Never let a score the caller wrote itself reach the upstream.
+    kong.service.request.clear_header("X-AgentCert-Score")
   end
 
   -- The "aha moment" log line (impl-guide §6.5) — metadata only, no payload (FR-16).

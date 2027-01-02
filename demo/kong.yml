@@ -1,12 +1,11 @@
 # Kong declarative config for the demo — native format, no proprietary DSL.
 # The agentcert-tag plugin runs in SHADOW mode: it verifies + logs every
-# request but blocks nothing. To see enforcement, set mode: enforce and add
-# e.g. block_on: ["REVOKED", "UNVERIFIED"].
+# request but blocks nothing. For enforcement see kong-enforce.yml.
 _format_version: "3.0"
 
 services:
   - name: upstream-agent-api
-    url: http://httpbin.org
+    url: http://upstream:8000
     routes:
       - name: agent-route
         paths: ["/"]

@@ -4,6 +4,8 @@ import os
 import sys
 import time
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "core"))
 
 from cryptography import x509
@@ -214,6 +216,15 @@ def test_pop_expired_rejected():
     stale = build_assertion(lk, "ans://acme/agent/prod", now=int(time.time()) - 100000, ttl_s=60)
     res = Verifier(ts).verify(_pem(leaf), proof=stale)
     assert res.verification_status == VerificationStatus.UNVERIFIED
+
+
+@pytest.mark.parametrize("ahead, ok", [(30, True), (600, False), (30 * 86400, False)])
+def test_pop_dated_in_the_future_only_within_clock_skew(ahead, ok):
+    anchors, leaf, lk = _pki(agent="ans://acme/agent/prod")
+    ts = InMemoryTrustSource(anchors); ts.set_score("ans://acme/agent/prod", 87)
+    early = build_assertion(lk, "ans://acme/agent/prod", now=int(time.time()) + ahead)
+    res = Verifier(ts).verify(_pem(leaf), proof=early)
+    assert (res.verification_status == VerificationStatus.VERIFIED) is ok
 
 
 def test_pop_subject_must_match_cert():

@@ -66,12 +66,16 @@ pip install cryptography && python demo/run_closed_loop.py
 TAG returns a signed result and your gateway's own rules act on it. The exact contract
 is in [`spec/verification-core.md`](spec/verification-core.md).
 
-A full demo with Kong (needs Docker):
+The same checks through a real Kong, with blocking on (needs Docker, `openssl` and `python3`):
 
 ```bash
-cd demo && docker compose up --build    # Kong + TAG + a local TrustModel mock
-./demo_request.sh                       # in a second terminal
+./demo/e2e.sh
 ```
+
+It builds everything from source, mints certificates from a throwaway local CA, and
+sends six requests: one good, and five that should be refused (no certificate, a copied
+certificate, someone else's key, an expired proof, a revoked certificate). CI runs the
+same script on every pull request. `KEEP=1` leaves the stack running.
 
 ## What it reads
 
