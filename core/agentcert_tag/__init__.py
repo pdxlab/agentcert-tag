@@ -9,6 +9,7 @@ from .models import (
     TrustTier,
     VerificationResult,
     VerificationStatus,
+    normalize_score,
 )
 from .pop import build_assertion, decode_proof
 from .trust import HttpTrustSource, InMemoryTrustSource, Reputation, TrustSource
@@ -19,5 +20,5 @@ __all__ = [
     "Verifier", "Mode", "FailMode", "Carriage", "DEFAULT_REVOCATION_MAX_STALENESS_S",
     "TrustSource", "HttpTrustSource", "InMemoryTrustSource", "Reputation",
     "VerificationResult", "VerificationStatus", "TrustScore", "TrustTier", "Attestation",
-    "build_assertion", "decode_proof",
+    "build_assertion", "decode_proof", "normalize_score",
 ]

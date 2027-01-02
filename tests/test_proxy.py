@@ -2,6 +2,10 @@
 
 import os
 import sys
+import io
+import json
+
+import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "core"))
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "proxy"))
@@ -93,6 +97,31 @@ def test_trust_index_static_and_unknown():
     idx = proxy.TrustIndex(None)
     assert idx.score(proxy.Upstream({"url": "u", "server_score": 80})) == 80
     assert idx.score(proxy.Upstream({"url": "u"})) is None
+
+
+@pytest.mark.parametrize("value", [220, -1, 101, "87", True, float("inf"), float("nan"), None])
+def test_live_invalid_scores_are_unknown_and_cannot_clear_gate(monkeypatch, value):
+    calls = []
+
+    def response(*args, **kwargs):
+        calls.append(1)
+        return io.BytesIO(json.dumps({"trust_score": {"value": value}}).encode())
+
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", response)
+    up = proxy.Upstream({"url": "u", "ans_name": "ans://demo/server/prod", "min_score": 75})
+    index = proxy.TrustIndex("http://stub")
+    assert index.score(up) is None
+    assert index.score(up) is None and len(calls) == 1
+    assert proxy.server_trust_decision(value, min_score=75, mode="enforce")[0] is False
+    assert proxy.server_trust_decision(value, min_score=75, mode="shadow")[0] is True
+
+
+@pytest.mark.parametrize("value", [0, 75, 100, 87.5])
+def test_live_valid_scores_keep_their_value(monkeypatch, value):
+    monkeypatch.setattr(proxy.urllib.request, "urlopen", lambda *a, **k:
+                        io.BytesIO(json.dumps({"trust_score": {"value": value}}).encode()))
+    up = proxy.Upstream({"url": "u", "ans_name": "ans://demo/server/prod"})
+    assert proxy.TrustIndex("http://stub").score(up) == value
 
 
 # ── no trust anchors ──

@@ -11,6 +11,12 @@ from dataclasses import dataclass, field, asdict
 from typing import Optional
 
 
+def normalize_score(value):
+    """Return a numeric 0-100 score, or None for unknown/retired-scale data."""
+    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100
+    return value if ok else None
+
+
 class VerificationStatus(str, enum.Enum):
     VERIFIED = "VERIFIED"
     UNVERIFIED = "UNVERIFIED"
@@ -30,7 +36,8 @@ class TrustTier(str, enum.Enum):
         # Bands are intentionally simple and documented so a customer can
         # reason about what a tier means without reading our source. TrustScore
         # is 0-100 and 75 is the trustworthy cut-off.
-        if score is None or not 0 <= score <= 100:
+        score = normalize_score(score)
+        if score is None:
             return cls.UNKNOWN
         if score >= 75:
             return cls.TRUSTED

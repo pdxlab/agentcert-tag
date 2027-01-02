@@ -27,6 +27,7 @@ from .models import (
     TrustTier,
     VerificationResult,
     VerificationStatus,
+    normalize_score,
 )
 from .oids import ANS_URI_SCHEME, OID_TRUSTSCORE
 from .pop import decode_proof
@@ -63,16 +64,6 @@ class FailMode:
 class Mode:
     SHADOW = "shadow"    # default on install: decide + log, never influence enforcement
     ENFORCE = "enforce"  # host policy engine may act on the result
-
-
-def _in_range(value):
-    """The score if it is on the 0-100 scale, else None.
-
-    Certificates issued on the old 0-1000 scale are still in use. Read as 0-100,
-    an old 220 (untrusted) would clear a minimum of 75, so an out-of-range score
-    counts as no score and the fail policy decides."""
-    ok = isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 100
-    return value if ok else None
 
 
 class _TTLCache:
@@ -387,7 +378,7 @@ class Verifier:
                 self._score_cache.put(agent_id, rep)
             except Exception:
                 rep = None
-        live = _in_range(rep.value) if rep is not None else None
+        live = normalize_score(rep.value) if rep is not None else None
         if live is None:
             # Offline fallback: score baked into the cert at issuance time. It is
             # frozen and may be stale, so stamp its provenance + a synthetic age
@@ -411,7 +402,7 @@ class Verifier:
         try:
             ext = leaf.extensions.get_extension_for_oid(x509.ObjectIdentifier(OID_TRUSTSCORE))
             import json
-            value = _in_range(json.loads(bytes(ext.value.value).decode()).get("value"))
+            value = normalize_score(json.loads(bytes(ext.value.value).decode()).get("value"))
             return None if value is None else int(value)
         except Exception:
             return None

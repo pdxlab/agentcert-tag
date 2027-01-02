@@ -115,6 +115,10 @@ Measure detection and false alarms with your own model before enforcing:
 | `TAG_TRUST_CARRIAGE_HEADER` | `true` only when a gateway in front terminates mTLS and overwrites `X-AgentCert-Carriage` (default off) |
 | `TRUSTMODEL_BASE_URL` | live Reputation/CRL backend (else offline cert-baked scores) |
 
+Live upstream scores are validated on the same 0–100 scale as certificate scores.
+Out-of-range or nonnumeric values become unknown and cannot clear an enabled
+server-score gate in enforce mode.
+
 ## Performance — the trust tax
 A full AgentCert verification adds **~0.4 ms single-request** (low-single-digit ms
 under load); an unverified call is nearly free. Reproducible harness, published
