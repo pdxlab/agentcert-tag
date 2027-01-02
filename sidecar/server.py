@@ -35,6 +35,7 @@ Config via env:
   TAG_ACCEPTED_PROOFS      comma list: http-signature, dpop, stapled  (default: all three)
   TAG_REPLAY_REDIS_URL     share one-time use between replicas (default: this process only)
   TAG_MAX_CERT_LIFETIME_S  refuse certificates that are valid for longer (default: no limit)
+  TAG_CRL_REFRESH_S        fetch the signed revocation list this often (default: 10)
   TAG_MIN_SCORE            enforce: require score >= N (0-100) to allow (default: VERIFIED alone)
 """
 import base64
@@ -225,7 +226,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/healthz":
+            feed = VERIFIER.revocation_feed
+            age = feed.age_s() if feed else None
             return self._send(200, {"ok": True, "mode": MODE, "version": VERIFIER.verifier_id,
+                                    "revocation_list_age_s": None if age is None else round(age),
                                     "extauthz_path": EXTAUTHZ_PATH})
         if self.path.split("?")[0] == EXTAUTHZ_PATH:
             return self._handle_extauthz()

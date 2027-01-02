@@ -89,6 +89,14 @@ for what, shift in (("signed 10 minutes ago", -600), ("dated 1 hour ahead", 3600
 gone_key, gone = issue("ans:example/retired-agent/production")
 post(f"{CA}/v1/agentcert/revoke/", json.dumps({"serial_hex": gone["serial_hex"]}).encode())
 check("revoked certificate", 403, post(pay, body, AgentSigner(gone["cert_pem"], gone_key).headers("POST", pay, body)), "REVOKED")
+live_key, live = issue("ans:example/live-agent/production")
+live_signer = AgentSigner(live["cert_pem"], live_key)
+check("working agent", 200, post(pay, body, live_signer.headers("POST", pay, body)))
+post(f"{CA}/v1/agentcert/revoke/", json.dumps({"serial_hex": live["serial_hex"]}).encode())
+start = time.time()
+while (answer := post(pay, body, live_signer.headers("POST", pay, body)))[0] == 200 and time.time() - start < 20:
+    time.sleep(0.25)
+check(f"revoked while working: stopped after {time.time() - start:.1f} s", 403, answer, "REVOKED")
 low_key, low = issue("ans:example/low-score-agent/production", score=60)
 check("TrustScore 60, minimum 75", 403, post(pay, body, AgentSigner(low["cert_pem"], low_key).headers("POST", pay, body)), "below the minimum of 75")
 
