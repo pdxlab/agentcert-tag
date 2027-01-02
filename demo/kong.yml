@@ -15,6 +15,6 @@ services:
           verify_url: "http://agentcert-tag-sidecar:8080/verify"
           mode: "shadow"
           credential_header: "X-AgentCert-Token"
-          cache_ttl: 300
+          cache_ttl: 5
           fail_mode: "closed"
           block_on: []

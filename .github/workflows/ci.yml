@@ -9,7 +9,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
-      - run: pip install -r core/requirements.txt pytest lupa
+      - run: pip install -r core/requirements.txt pytest lupa redis requests httpx
+      - run: sudo apt-get install -y redis-server >/dev/null
       - run: python -m pytest tests/ -q
   kong-e2e:
     runs-on: ubuntu-latest
@@ -17,6 +18,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: ./demo/e2e.sh
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r core/requirements.txt
+      - name: Kong and Python give the same answers, also to random mutations
+        run: |
+          tests/kong/run.sh
+          python tests/vectors/make.py --fuzz 5000 --seed "$GITHUB_RUN_ID" > /tmp/fuzz.json
+          docker run --rm -v "$PWD/kong/agentcert-tag:/opt/kong/plugins/agentcert-tag:ro" \
+            -v "$PWD/tests/kong/vectors.lua:/vectors.lua:ro" -v /tmp/fuzz.json:/vectors.json:ro \
+            --entrypoint resty kong:3.7 -I /opt /vectors.lua /vectors.json
   lua-lint:
     runs-on: ubuntu-latest
     steps:

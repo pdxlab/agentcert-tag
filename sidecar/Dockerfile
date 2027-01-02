@@ -5,7 +5,7 @@ WORKDIR /app
 # server.py adds ../core to its path, so this has to sit beside /app.
 COPY core/ /core/
 COPY sidecar/server.py /app/server.py
-RUN pip install --no-cache-dir "cryptography>=42"
+RUN pip install --no-cache-dir "cryptography>=42" "redis>=5"
 
 ENV TAG_MODE=shadow \
     TAG_FAIL_MODE=closed \

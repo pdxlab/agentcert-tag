@@ -112,6 +112,9 @@ class HttpTrustSource(TrustSource):
     def is_revoked(self, serial_hex: str) -> Optional[bool]:
         try:
             data = self._get(f"/v1/agentcert/transparency/{serial_hex}/")
+            if data.get("status") == "unknown" and len(serial_hex) < 32:
+                # TrustModel stores 32 digits; a certificate drops the leading zeros.
+                data = self._get(f"/v1/agentcert/transparency/{serial_hex.zfill(32)}/")
         except Exception:
             return None
         status = (data.get("status") or "").lower()

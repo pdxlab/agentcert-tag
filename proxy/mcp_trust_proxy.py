@@ -34,10 +34,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "core"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from agentcert_tag import VerificationStatus, normalize_score  # noqa: E402
+from agentcert_tag import RequestContext, VerificationStatus, normalize_score  # noqa: E402
 from channel_monitor import ChannelMonitor  # noqa: E402
 
 log = logging.getLogger("mcp-trust-proxy")
+# The origin callers use, e.g. https://tools.example.com. A signed request names its
+# URL, so set this whenever TLS ends in front of the proxy or the Host is not checked.
+PUBLIC_ORIGIN = os.environ.get("TAG_PUBLIC_ORIGIN", "").rstrip("/")
 # A caller can set any header, so "mtls" is believed only when the operator says
 # the gateway in front terminates mTLS and overwrites this header itself.
 TRUST_CARRIAGE_HEADER = os.environ.get("TAG_TRUST_CARRIAGE_HEADER", "").lower() in ("1", "true")
@@ -193,21 +196,11 @@ def _header(headers, name, default=None):
     return default
 
 
-def _proof(headers):
-    raw = _header(headers, "x-agentcert-proof")
-    if not raw:
-        return None
-    try:
-        return json.loads(base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4)).decode())
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def inbound_decision(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON):
     return inbound_verify(verifier, headers, mode=mode, block_on=block_on)[:2]
 
 
-def inbound_verify(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON):
+def inbound_verify(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON, request=None):
     """(allow, status, agent_id). agent_id is set only when the agent is VERIFIED."""
     if verifier is None:        # no trust anchors configured; only possible in shadow
         return True, "NOT_CHECKED", None
@@ -216,7 +209,7 @@ def inbound_verify(verifier, headers, *, mode: str, block_on=DEFAULT_BLOCK_ON):
         status = VerificationStatus.UNVERIFIED.value
     else:
         carriage = _header(headers, "x-agentcert-carriage", "header") if TRUST_CARRIAGE_HEADER else "header"
-        res = verifier.verify(cert, carriage=carriage, proof=_proof(headers))
+        res = verifier.verify(cert, carriage=carriage, proof=_header(headers, "x-agentcert-proof"), request=request)
         status = res.verification_status.value
         if res.verification_status == VerificationStatus.VERIFIED:
             agent_id = res.agent_id
@@ -304,7 +297,9 @@ def make_handler(ctx):
 
             if method == "tools/call":
                 tool = (req.get("params") or {}).get("name")
-                allow, status, agent_id = inbound_verify(verifier, self.headers, mode=cfg.mode)
+                origin = PUBLIC_ORIGIN or "http://" + self.headers.get("Host", "")
+                seen = RequestContext.build("POST", origin + self.path, self.headers.items(), body)
+                allow, status, agent_id = inbound_verify(verifier, self.headers, mode=cfg.mode, request=seen)
                 stats.inc(f"verdict_{status}")
                 log.info(json.dumps({"evt": "inbound", "verdict": status, "allow": allow, "mode": cfg.mode, "upstream": up.url}))
                 if not allow:
@@ -412,7 +407,7 @@ def _build_verifier(mode):
     base = os.environ.get("TRUSTMODEL_BASE_URL")
     trust = (HttpTrustSource(base, parts, api_key=os.environ.get("TRUSTMODEL_API_KEY"))
              if base else InMemoryTrustSource(parts))
-    return Verifier(trust, mode=os.environ.get("TAG_MODE", Mode.SHADOW),
+    return Verifier.from_env(trust, os.environ, mode=os.environ.get("TAG_MODE", Mode.SHADOW),
                     fail_mode=os.environ.get("TAG_FAIL_MODE", FailMode.CLOSED),
                     signing_key=ec.generate_private_key(ec.SECP256R1()))
 

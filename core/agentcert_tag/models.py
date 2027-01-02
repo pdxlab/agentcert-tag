@@ -86,6 +86,8 @@ class VerificationResult:
     trust_score: TrustScore = field(default_factory=TrustScore)
     attestation: Attestation = field(default_factory=Attestation)
     cache_hit: bool = False
+    # How the caller showed it holds the key: mtls | http-signature | dpop | stapled.
+    proof: Optional[str] = None
     # Non-wire diagnostics (never surfaced to policy, handy in shadow logs).
     detail: Optional[str] = None
 
@@ -98,6 +100,7 @@ class VerificationResult:
             "trust_score": self.trust_score.to_dict(),
             "attestation": self.attestation.to_dict(),
             "cache_hit": self.cache_hit,
+            "proof": self.proof,
         }
         if include_detail:
             out["detail"] = self.detail

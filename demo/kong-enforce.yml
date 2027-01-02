@@ -13,6 +13,11 @@ services:
           verify_url: "http://agentcert-tag-sidecar:8080/verify"
           mode: "enforce"
           credential_header: "X-AgentCert-Token"
-          cache_ttl: 300
+          cache_ttl: 5
           fail_mode: "closed"
+          # Both are tied to one request and work once.
+          accepted_proofs: ["http-signature", "dpop"]
+          min_score: 75
+          # In production, also set the origin that callers use:
+          # public_origin: "https://api.example.com"
           block_on: ["UNVERIFIED", "EXPIRED", "REVOKED", "ERROR"]

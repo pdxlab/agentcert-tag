@@ -30,7 +30,12 @@ from .models import (
     normalize_score,
 )
 from .oids import ANS_URI_SCHEME, OID_TRUSTSCORE
+from . import dpop, httpsig
 from .pop import decode_proof
+from .request import (
+    MemoryReplayStore, ProofError, RedisReplayStore, ReplayStoreError, RequestContext,
+    b64u_decode, jwk_thumbprint, public_jwk,
+)
 from .trust import Reputation, TrustSource
 
 # Maximum age a cached revocation answer may reach before it is treated as
@@ -60,6 +65,14 @@ class FailMode:
     CLOSED = "closed"  # -> ERROR, detail="backend unreachable and no fresh cache
                        #    (fail-closed)". Default for regulated deployments
                        #    because of the fail-open revocation gap above.
+
+
+class Proof:
+    """How a header-carried certificate was shown to belong to the caller."""
+    HTTP_SIGNATURE = "http-signature"   # method, URL, query and body; used once
+    DPOP = "dpop"                       # method and URL; used once
+    STAPLED = "stapled"                 # identity and time only; can be replayed until it expires
+    ALL = (HTTP_SIGNATURE, DPOP, STAPLED)
 
 
 class Mode:
@@ -96,7 +109,16 @@ class Verifier:
         revocation_max_staleness_s: float = DEFAULT_REVOCATION_MAX_STALENESS_S,
         signing_key: Optional[ec.EllipticCurvePrivateKey] = None,
         verifier_id: str = "trustmodel-verifier-v1",
+        accepted_proofs=Proof.ALL,
+        replay_store=None,
+        max_cert_lifetime_s: Optional[float] = None,
     ):
+        unknown = set(accepted_proofs) - set(Proof.ALL)
+        if unknown or not accepted_proofs:
+            raise ValueError(f"accepted_proofs must come from {Proof.ALL}, got {tuple(accepted_proofs)}")
+        self.accepted_proofs = tuple(accepted_proofs)
+        self.replay_store = replay_store or MemoryReplayStore()
+        self.max_cert_lifetime_s = max_cert_lifetime_s
         self.trust = trust_source
         self.mode = mode
         self.fail_mode = fail_mode
@@ -109,11 +131,39 @@ class Verifier:
             for a in trust_source.root_anchors_pem()
         ]
 
+    @classmethod
+    def from_env(cls, trust_source: TrustSource, env, **kwargs) -> "Verifier":
+        """The settings that the sidecar and the MCP proxy share."""
+        accepted = [p.strip() for p in env.get("TAG_ACCEPTED_PROOFS", "").split(",") if p.strip()]
+        redis_url = env.get("TAG_REPLAY_REDIS_URL")
+        lifetime = env.get("TAG_MAX_CERT_LIFETIME_S")
+        return cls(trust_source, accepted_proofs=accepted or Proof.ALL,
+                   replay_store=RedisReplayStore(redis_url) if redis_url else None,
+                   max_cert_lifetime_s=float(lifetime) if lifetime else None, **kwargs)
+
     # ---- public API -----------------------------------------------------
+
+    def check_certificate(self, cert_pem: bytes) -> dict:
+        """Everything except possession, for a gateway that checks the proof itself
+        (the Kong plugin). The caller MUST check a proof against ``key_pem``."""
+        out = self.verify(cert_pem, carriage=Carriage.MTLS).to_dict(include_detail=True)
+        if out["verification_status"] == VerificationStatus.VERIFIED.value:
+            leaf = x509.load_pem_x509_certificate(cert_pem)
+            out["key_pem"] = leaf.public_key().public_bytes(
+                serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo).decode()
+            out["not_after"] = int(leaf.not_valid_after_utc.timestamp())
+            try:
+                jwk = public_jwk(leaf.public_key())
+                out["key_type"], out["key_thumbprint"] = jwk["kty"], jwk_thumbprint(jwk)
+            except ProofError:
+                pass        # another key type: only the stapled proof works
+        out["proof"] = None
+        return out
 
     def verify(self, cert_pem: bytes, claimed_agent_id: Optional[str] = None, *,
                carriage: str = Carriage.HEADER, proof: Optional[dict] = None,
-               audience: Optional[str] = None) -> VerificationResult:
+               audience: Optional[str] = None,
+               request: Optional[RequestContext] = None) -> VerificationResult:
         """Verify a presented X.509 AgentCert. Never raises — a malformed or
         missing credential yields UNVERIFIED so the request pipeline is never
         crashed (FR-3).
@@ -122,7 +172,11 @@ class Verifier:
         already proved the presenter holds the leaf key. On ``header`` (the
         default — the only safe assumption for an untrusted caller) the cert is a
         public object, so a stapled proof-of-possession ``proof`` (see ``pop.py``)
-        is REQUIRED; without a valid one the result is UNVERIFIED (fail closed)."""
+        is REQUIRED; without a valid one the result is UNVERIFIED (fail closed).
+
+        ``request`` lets the proof be tied to this one request (see ``Proof``). The
+        strongest proof the caller sent is the one checked: if it fails, a weaker one
+        is not tried."""
         now_iso = datetime.now(timezone.utc).isoformat()
         try:
             leaf = x509.load_pem_x509_certificate(cert_pem)
@@ -143,6 +197,14 @@ class Verifier:
             return self._sign(VerificationResult(
                 VerificationStatus.EXPIRED, agent_id=agent_id, cert_valid=False,
                 cert_expiry=not_after.isoformat(), detail="outside validity window",
+                attestation=Attestation(self.verifier_id, verified_at=now_iso),
+            ))
+
+        lifetime = (not_after - not_before).total_seconds()
+        if self.max_cert_lifetime_s is not None and lifetime > self.max_cert_lifetime_s:
+            return self._sign(VerificationResult(
+                VerificationStatus.UNVERIFIED, agent_id=agent_id, cert_valid=False,
+                cert_expiry=not_after.isoformat(), detail="certificate is valid for longer than allowed here",
                 attestation=Attestation(self.verifier_id, verified_at=now_iso),
             ))
 
@@ -168,8 +230,16 @@ class Verifier:
 
         # Proof-of-possession: a header-carried cert is public, so require a
         # stapled assertion signed by the leaf key. mTLS already proved it.
+        proof_kind = Carriage.MTLS
         if carriage != Carriage.MTLS:
-            pop_ok, pop_detail = self._verify_pop(leaf, agent_id, proof, audience)
+            try:
+                pop_ok, pop_detail, proof_kind = self._check_proof(leaf, agent_id, proof, audience, request)
+            except ReplayStoreError as exc:
+                return self._sign(VerificationResult(
+                    VerificationStatus.ERROR, agent_id=agent_id, cert_valid=True,
+                    cert_expiry=not_after.isoformat(), detail=str(exc),
+                    attestation=Attestation(self.verifier_id, verified_at=now_iso),
+                ))
             if not pop_ok:
                 return self._sign(VerificationResult(
                     VerificationStatus.UNVERIFIED, agent_id=agent_id, cert_valid=True,
@@ -205,7 +275,7 @@ class Verifier:
 
         return self._sign(VerificationResult(
             VerificationStatus.VERIFIED, agent_id=agent_id, cert_valid=True,
-            cert_expiry=not_after.isoformat(), trust_score=score, cache_hit=cache_hit,
+            cert_expiry=not_after.isoformat(), trust_score=score, cache_hit=cache_hit, proof=proof_kind,
             detail="ok" if not (rev_unknown or score_unknown) else "ok (fail-open, stale backend)",
             attestation=Attestation(self.verifier_id, verified_at=now_iso),
         ))
@@ -214,13 +284,14 @@ class Verifier:
 
     @staticmethod
     def _valid_ans_uri(s: Optional[str]) -> bool:
-        """A well-formed ans:// identity: correct scheme, non-empty authority, no
-        whitespace/control chars, bounded length. Anything else is not a
-        trustworthy identity and must not drive a trust decision."""
-        prefix = ANS_URI_SCHEME + "://"
+        """A well-formed ANS identity, ``ans:name`` (what TrustModel issues) or
+        ``ans://name`` (ANS v2): non-empty name, no whitespace/control chars, bounded
+        length. Anything else is not a trustworthy identity and must not drive a
+        trust decision. The two forms are different identities, compared as written."""
+        prefix = ANS_URI_SCHEME + ":"
         if not s or not s.startswith(prefix) or len(s) > 512:
             return False
-        if len(s) <= len(prefix):
+        if not s[len(prefix):].lstrip("/"):
             return False
         return all(ord(c) > 32 and c != "\x7f" for c in s)
 
@@ -306,6 +377,29 @@ class Verifier:
         except Exception:
             return False
 
+    def _check_proof(self, leaf, agent_id, proof, audience, request) -> tuple[bool, str, str]:
+        kind = Proof.STAPLED
+        if request is not None and httpsig.has_signature(request):
+            kind = Proof.HTTP_SIGNATURE
+        elif request is not None and "dpop" in request.headers:
+            kind = Proof.DPOP
+        if kind not in self.accepted_proofs:
+            return False, f"no accepted proof; send one of: {', '.join(self.accepted_proofs)}", kind
+        if kind == Proof.STAPLED:
+            return (*self._verify_pop(leaf, agent_id, proof, audience), kind)
+        if not agent_id:
+            return False, "certificate carries no ans: identity", kind
+        try:
+            scheme = httpsig if kind == Proof.HTTP_SIGNATURE else dpop
+            key, ttl = scheme.check(request, leaf.public_key(), time.time())
+        except ProofError as exc:
+            return False, str(exc), kind
+        except Exception as exc:  # hostile input must never crash the pipeline (FR-3)
+            return False, f"malformed proof: {type(exc).__name__}", kind
+        if not self.replay_store.add(key, ttl):
+            return False, "proof was already used", kind
+        return True, "ok", kind
+
     def _verify_pop(self, leaf: x509.Certificate, agent_id: Optional[str],
                     proof: Optional[dict], audience: Optional[str]) -> tuple[bool, str]:
         """Verify a stapled proof-of-possession: the presenter signed a fresh,
@@ -316,9 +410,8 @@ class Verifier:
         if not isinstance(proof, dict) or "payload" not in proof or "sig" not in proof:
             return False, "missing stapled assertion (header carriage requires proof-of-possession)"
         try:
-            raw = proof["payload"]
-            payload = base64.urlsafe_b64decode(raw + "=" * (-len(raw) % 4))
-            sig = base64.b64decode(proof["sig"])
+            payload = b64u_decode(proof["payload"].rstrip("="))
+            sig = base64.b64decode(proof["sig"], validate=True)
             claims = json.loads(payload.decode())
         except Exception as exc:
             return False, f"malformed proof: {exc}"

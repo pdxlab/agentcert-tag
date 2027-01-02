@@ -1,0 +1,25 @@
+# Two Kong nodes that share one-time proofs through Redis. CI runs it on top of the demo:
+#   docker compose -f demo/docker-compose.yml -f tests/kong/cluster.yml ...
+services:
+  redis:
+    image: redis:7-alpine
+  kong: &node
+    environment: &env
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: "/kong/kong.yml"
+      KONG_PLUGINS: "bundled,agentcert-tag"
+      KONG_LUA_PACKAGE_PATH: "/opt/?.lua;;"
+      KONG_NGINX_HTTP_LUA_SHARED_DICT: "agentcert_used 10m"
+    depends_on: { redis: { condition: service_started } }
+  kong-b:
+    image: kong:3.7
+    environment: *env
+    volumes:
+      - ../kong/agentcert-tag:/opt/kong/plugins/agentcert-tag
+      - ${KONG_CONFIG:-./kong.yml}:/kong/kong.yml
+    depends_on:
+      agentcert-tag-sidecar: { condition: service_healthy }
+      redis: { condition: service_started }
+  agent:
+    volumes:
+      - ../tests/kong/cluster_checks.py:/cluster_checks.py

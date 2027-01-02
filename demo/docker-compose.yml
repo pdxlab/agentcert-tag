@@ -54,6 +54,8 @@ services:
       KONG_DECLARATIVE_CONFIG: "/kong/kong.yml"
       KONG_PLUGINS: "bundled,agentcert-tag"
       KONG_LUA_PACKAGE_PATH: "/opt/?.lua;;"
+      # Remembers one-time proofs until they expire. Every Kong node needs this.
+      KONG_NGINX_HTTP_LUA_SHARED_DICT: "agentcert_used 10m"
       KONG_PROXY_LISTEN: "0.0.0.0:8000"
       KONG_LOG_LEVEL: "notice"
     volumes:
@@ -65,6 +67,18 @@ services:
       upstream:
         condition: service_started
     ports: ["8000:8000"]
+
+  # Plays the agents. ./e2e.sh runs it; `up` does not.
+  agent:
+    profiles: ["tools"]
+    build:
+      context: ..
+      dockerfile: sidecar/Dockerfile
+    environment:
+      PYTHONPATH: "/core"
+    volumes:
+      - ./agent_checks.py:/agent_checks.py
+    command: ["python", "/agent_checks.py"]
 
 volumes:
   shared:
