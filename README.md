@@ -53,8 +53,9 @@ An agent presents an **AgentCert**, an X.509 certificate that carries its identi
 
 1. **Certificate:** inside its dates, and signed by a trust anchor you pinned.
 2. **Possession:** the caller holds the certificate's private key. A certificate is
-   public, so a copy proves nothing.
-3. **Revocation:** not revoked, from a cache at most 5 minutes old.
+   public, so a copy proves nothing. The agent signs each request
+   ([HTTP Message Signatures or DPoP](docs/request-proofs.md)), and a signature works once.
+3. **Revocation:** not on the CA's signed list, [fetched every 10 seconds](docs/revocation.md).
 4. **TrustScore:** the current score, or the one in the certificate if the backend is down.
 
 See it with a demo certificate authority:
@@ -66,16 +67,15 @@ pip install cryptography && python demo/run_closed_loop.py
 TAG returns a signed result and your gateway's own rules act on it. The exact contract
 is in [`spec/verification-core.md`](spec/verification-core.md).
 
-The same checks through a real Kong, with blocking on (needs Docker, `openssl` and `python3`):
+The same checks through a real Kong, with blocking on. Needs only Docker:
 
 ```bash
 ./demo/e2e.sh
 ```
 
-It builds everything from source, mints certificates from a throwaway local CA, and
-sends six requests: one good, and five that should be refused (no certificate, a copied
-certificate, someone else's key, an expired proof, a revoked certificate). CI runs the
-same script on every pull request. `KEEP=1` leaves the stack running.
+It builds everything from source and plays good and bad agents against a throwaway local
+CA: replayed requests, changed bodies, copied certificates, a revoked one, a low score.
+CI runs the same script on every pull request.
 
 ## What it reads
 
@@ -99,10 +99,11 @@ not for the proxy's other checks. To score an agent's output in your own tests, 
   counts as having no score.
 - **`mtls` in the carriage header is ignored** unless `TAG_TRUST_CARRIAGE_HEADER=true`.
   Set it only when your gateway terminates mTLS and overwrites that header.
-- **Kong:** callers must also send `X-AgentCert-Proof`.
-  Header-carried proofs are verified on every request so a cached verdict cannot
-  outlive the proof. The core still caches reputation and revocation data;
-  Kong's `cache_ttl` applies to mTLS-carried verification results.
+- **Kong:** callers must also send a proof, see [request proofs](docs/request-proofs.md).
+  Kong checks it itself, on every request, and asks the sidecar only about the
+  certificate. `cache_ttl` is now how long that answer is reused, 5 seconds by default.
+  Lower it if your config still sets 300: a revoked agent keeps working that long.
+- **Identities** may be `ans:name`, the form TrustModel issues, or `ans://name`.
 
 ## Contributing and security
 
