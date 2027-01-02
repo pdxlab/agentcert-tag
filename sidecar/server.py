@@ -32,9 +32,13 @@ Config via env:
   TAG_CARRIAGE_HEADER      header|mtls                   (default x-agent-cert-carriage)
   TAG_TRUST_CARRIAGE_HEADER=true   believe "mtls" in that header. Only when your gateway
                            terminates mTLS and always overwrites it (default: off)
+  TAG_ACCEPTED_PROOFS      comma list: http-signature, dpop, stapled  (default: all three)
+  TAG_REPLAY_REDIS_URL     share one-time use between replicas (default: this process only)
+  TAG_MAX_CERT_LIFETIME_S  refuse certificates that are valid for longer (default: no limit)
   TAG_MIN_SCORE            enforce: require score >= N (0-100) to allow (default: VERIFIED alone)
 """
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -44,7 +48,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "core"))
 
 from cryptography.hazmat.primitives.asymmetric import ec  # noqa: E402
 from agentcert_tag import (  # noqa: E402
-    HttpTrustSource, InMemoryTrustSource, Mode, FailMode, Verifier,
+    HttpTrustSource, InMemoryTrustSource, Mode, FailMode, RequestContext, Verifier,
 )
 
 MODE = os.environ.get("TAG_MODE", Mode.SHADOW)
@@ -100,7 +104,7 @@ def _build_verifier():
         if seed and os.path.exists(seed):
             for agent_uri, score in json.load(open(seed)).items():
                 trust.set_score(agent_uri, int(score))
-    return Verifier(trust, mode=MODE, fail_mode=FAIL,
+    return Verifier.from_env(trust, os.environ, mode=MODE, fail_mode=FAIL,
                     signing_key=ec.generate_private_key(ec.SECP256R1()))
 
 
@@ -114,6 +118,19 @@ def _pem_from_header(value):
     if "BEGIN CERTIFICATE" in value:
         return value.encode()
     return base64.b64decode(value)
+
+
+def _request(sent):
+    """The caller's request as the gateway saw it: {method, url, headers, body_sha256}.
+    ``body_sha256`` is hex, "" for no body; leave it out if the gateway did not read it."""
+    if not sent:
+        return None
+    ctx = RequestContext.build(sent["method"], sent["url"], sent.get("headers") or {}, None)
+    digest = sent.get("body_sha256")
+    if digest is not None:
+        ctx.body_empty = digest == ""
+        ctx.body_sha256 = bytes.fromhex(digest) if digest else hashlib.sha256(b"").digest()
+    return ctx
 
 
 def _would_allow(result):
@@ -222,7 +239,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         if self.path.split("?")[0] == EXTAUTHZ_PATH:
             return self._handle_extauthz()
-        if self.path != "/verify":
+        if self.path not in ("/verify", "/v1/certificate"):
             return self._send(404, {"error": "not found"})
         try:
             n = int(self.headers.get("Content-Length", 0))
@@ -233,6 +250,8 @@ class Handler(BaseHTTPRequestHandler):
                 pem = cred.encode()
             else:
                 pem = base64.b64decode(cred)
+            if self.path == "/v1/certificate":      # the gateway checks the proof itself
+                return self._send(200, VERIFIER.check_certificate(pem))
             claimed = payload.get("claimed_agent_id")
             # carriage="mtls" (TLS proved possession) skips the stapled assertion;
             # otherwise a header-carried public cert must ship a proof-of-possession.
@@ -241,6 +260,7 @@ class Handler(BaseHTTPRequestHandler):
                 carriage=payload.get("carriage", "header"),
                 proof=payload.get("proof"),
                 audience=payload.get("audience"),
+                request=_request(payload.get("request")),
             )
             # detail is metadata-only (no PHI/PII) and powers shadow-mode logs.
             self._send(200, result.to_dict(include_detail=True))

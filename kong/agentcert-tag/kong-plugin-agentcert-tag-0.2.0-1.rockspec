@@ -26,6 +26,7 @@ build = {
   type = "builtin",
   modules = {
     ["kong.plugins.agentcert-tag.handler"] = "kong/agentcert-tag/handler.lua",
+    ["kong.plugins.agentcert-tag.proof"] = "kong/agentcert-tag/proof.lua",
     ["kong.plugins.agentcert-tag.schema"] = "kong/agentcert-tag/schema.lua",
   },
 }

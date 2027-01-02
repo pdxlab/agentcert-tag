@@ -21,6 +21,8 @@ from typing import Optional
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec, ed448, ed25519, padding, rsa
 
+from .request import b64u_decode
+
 DEFAULT_TTL_S = 120
 
 
@@ -28,14 +30,10 @@ def _b64u(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
 
 
-def _b64u_decode(s: str) -> bytes:
-    return base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
-
-
 def decode_proof(header: Optional[str]) -> Optional[dict]:
     """A proof as carried in an HTTP header (base64url JSON), or None if unreadable."""
     try:
-        proof = json.loads(_b64u_decode(header))
+        proof = json.loads(b64u_decode(header.rstrip("=")))
     except Exception:
         return None
     return proof if isinstance(proof, dict) else None
