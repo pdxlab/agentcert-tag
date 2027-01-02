@@ -6,6 +6,7 @@ offline, with NO dependency on the issuance repo (keeps agentcert-tag standalone
   * issuing CA        POST /v1/agentcert/issue/                 (mint a demo leaf)
   * reputation API    GET  /v1/agentcert/reputation/<agent>/    (#466)
   * transparency log  GET  /v1/agentcert/transparency/<serial>/ (status)
+  * revocation list   GET  /v1/agentcert/crl.pem                (signed by the CA)
   * anchor bundle     GET  /anchors.pem                         (root+issuing)
 
 Real production splits issuance (mTLS + OIDC-scoped) from the read-only verify
@@ -56,6 +57,16 @@ ROOT = _sign("TrustModel Demo Root CA", _root_key.public_key(), None, _root_key,
 ISSUING = _sign("TrustModel Demo Issuing CA", _iss_key.public_key(), ROOT, _root_key, True, 1825)
 
 
+def crl_pem() -> str:
+    now = datetime.datetime.now(datetime.timezone.utc)
+    b = (x509.CertificateRevocationListBuilder().issuer_name(ISSUING.subject)
+         .last_update(now).next_update(now + datetime.timedelta(hours=1)))
+    for serial in list(REVOKED):
+        b = b.add_revoked_certificate(x509.RevokedCertificateBuilder()
+                                      .serial_number(int(serial, 16)).revocation_date(now).build())
+    return b.sign(_iss_key, hashes.SHA256()).public_bytes(serialization.Encoding.PEM).decode()
+
+
 def anchors_pem() -> str:
     return (ROOT.public_bytes(serialization.Encoding.PEM).decode()
             + ISSUING.public_bytes(serialization.Encoding.PEM).decode())
@@ -74,6 +85,8 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.urlparse(self.path).path
         if path == "/anchors.pem":
             return self._send(200, anchors_pem(), raw=True)
+        if path == "/v1/agentcert/crl.pem":
+            return self._send(200, crl_pem(), raw=True)
         if path.startswith("/v1/agentcert/reputation/"):
             agent = urllib.parse.unquote(path.split("/v1/agentcert/reputation/")[1].rstrip("/"))
             return self._send(200, {"agent_id": agent, "trust_score": SCORES.get(agent),

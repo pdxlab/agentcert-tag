@@ -76,6 +76,7 @@ class HttpTrustSource(TrustSource):
 
     - reputation:   GET {base}/v1/agentcert/reputation/{agent_id}/
     - transparency: GET {base}/v1/agentcert/transparency/{serial}/   (status field)
+    - revocations:  GET {base}/v1/agentcert/crl.pem   (signed list, in the background)
     - anchors:      pinned locally (root never fetched per-request); `anchors_pem`
                     is the bundled trust anchor from the CA (TRUS-1568).
 
@@ -96,6 +97,12 @@ class HttpTrustSource(TrustSource):
             req.add_header("Authorization", "Bearer " + self.api_key)
         with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310 (mTLS enforced by deploy)
             return json.loads(resp.read().decode("utf-8"))
+
+    def fetch_crl(self) -> bytes:
+        """The signed revocation lists, PEM. Checked by ``crl.RevocationFeed``."""
+        req = urllib.request.Request(self.base_url + "/v1/agentcert/crl.pem")
+        with urllib.request.urlopen(req, timeout=5) as resp:  # noqa: S310
+            return resp.read(64 * 1024 * 1024)
 
     def root_anchors_pem(self) -> list[str]:
         return list(self._anchors)

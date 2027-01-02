@@ -31,6 +31,7 @@ from .models import (
 )
 from .oids import ANS_URI_SCHEME, OID_TRUSTSCORE
 from . import dpop, httpsig
+from .crl import RevocationFeed
 from .pop import decode_proof
 from .request import (
     MemoryReplayStore, ProofError, RedisReplayStore, ReplayStoreError, RequestContext,
@@ -112,6 +113,7 @@ class Verifier:
         accepted_proofs=Proof.ALL,
         replay_store=None,
         max_cert_lifetime_s: Optional[float] = None,
+        crl_refresh_s: float = 0,
     ):
         unknown = set(accepted_proofs) - set(Proof.ALL)
         if unknown or not accepted_proofs:
@@ -130,6 +132,11 @@ class Verifier:
             x509.load_pem_x509_certificate(a.encode())
             for a in trust_source.root_anchors_pem()
         ]
+        self.revocation_feed: Optional[RevocationFeed] = None
+        if crl_refresh_s > 0 and hasattr(trust_source, "fetch_crl"):
+            self.revocation_feed = RevocationFeed(
+                trust_source.fetch_crl, self._anchors, interval_s=crl_refresh_s,
+                max_age_s=revocation_max_staleness_s).start()
 
     @classmethod
     def from_env(cls, trust_source: TrustSource, env, **kwargs) -> "Verifier":
@@ -139,7 +146,8 @@ class Verifier:
         lifetime = env.get("TAG_MAX_CERT_LIFETIME_S")
         return cls(trust_source, accepted_proofs=accepted or Proof.ALL,
                    replay_store=RedisReplayStore(redis_url) if redis_url else None,
-                   max_cert_lifetime_s=float(lifetime) if lifetime else None, **kwargs)
+                   max_cert_lifetime_s=float(lifetime) if lifetime else None,
+                   crl_refresh_s=float(env.get("TAG_CRL_REFRESH_S") or 10), **kwargs)
 
     # ---- public API -----------------------------------------------------
 
@@ -249,8 +257,7 @@ class Verifier:
                 ))
 
         # FR-6 revocation (cached CRL/transparency, offline-tolerant)
-        serial_hex = format(leaf.serial_number, "x")
-        revoked, rev_unknown = self._check_revocation(serial_hex)
+        revoked, rev_unknown = self._check_revocation(leaf)
         if revoked:
             return self._sign(VerificationResult(
                 VerificationStatus.REVOKED, agent_id=agent_id, cert_valid=False,
@@ -447,9 +454,15 @@ class Verifier:
         except Exception:
             return False
 
-    def _check_revocation(self, serial_hex: str) -> tuple[bool, bool]:
-        """Returns (is_revoked, unknown). Uses a bounded-staleness cache so a
-        backend blip does not force a per-request round-trip (NFR-3)."""
+    def _check_revocation(self, leaf: x509.Certificate) -> tuple[bool, bool]:
+        """Returns (is_revoked, unknown). The signed list answers when it covers this
+        issuer and is current. Otherwise ask about the one certificate, with a
+        bounded-staleness cache so a backend blip does not force a per-request
+        round-trip (NFR-3)."""
+        listed = self.revocation_feed.is_revoked(leaf) if self.revocation_feed else None
+        if listed is not None:
+            return listed, False
+        serial_hex = format(leaf.serial_number, "x")
         cached = self._revocation_cache.get(serial_hex)
         if cached is not None:
             return bool(cached), False

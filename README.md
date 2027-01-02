@@ -55,7 +55,7 @@ An agent presents an **AgentCert**, an X.509 certificate that carries its identi
 2. **Possession:** the caller holds the certificate's private key. A certificate is
    public, so a copy proves nothing. The agent signs each request
    ([HTTP Message Signatures or DPoP](docs/request-proofs.md)), and a signature works once.
-3. **Revocation:** not revoked, from a cache at most 5 minutes old.
+3. **Revocation:** not on the CA's signed list, [fetched every 10 seconds](docs/revocation.md).
 4. **TrustScore:** the current score, or the one in the certificate if the backend is down.
 
 See it with a demo certificate authority:
