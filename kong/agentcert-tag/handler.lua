@@ -177,7 +177,7 @@ local function decide(conf, credential, carriage)
            cert_expiry = cert.cert_expiry, attestation = cert.attestation, proof = kind,
            -- a JSON null decodes to userdata, not nil
            trust_score = { value = type(ts.value) == "number" and ts.value or nil, tier = ts.tier,
-                           source = ts.source } }
+                           source = ts.source, evidence = ts.evidence } }
 end
 
 local function set_or_clear(name, value)

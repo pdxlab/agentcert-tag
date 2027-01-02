@@ -56,6 +56,8 @@ class TrustScore:
     # ("live") is authoritative; the cert-baked fallback ("cert_baked") is frozen
     # at issuance and may be stale — never treat it as a live posture.
     source: str = "none"                    # live | cert_baked | none
+    # Who computed it and how, when the gateway requires signed evidence.
+    evidence: Optional[dict] = None
 
     def to_dict(self) -> dict:
         return {
@@ -64,6 +66,7 @@ class TrustScore:
             "last_updated": self.last_updated,
             "score_age_seconds": self.score_age_seconds,
             "source": self.source,
+            **({"evidence": self.evidence} if self.evidence else {}),
         }
 
 

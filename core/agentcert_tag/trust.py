@@ -25,6 +25,7 @@ class Reputation:
     value: Optional[int]
     last_updated: Optional[str]
     fetched_at: float
+    evidence: Optional[str] = None      # signed statement, see evidence.py
 
 
 class TrustSource(abc.ABC):
@@ -48,10 +49,13 @@ class InMemoryTrustSource(TrustSource):
     def __init__(self, anchors_pem: list[str]):
         self._anchors = anchors_pem
         self._scores: dict[str, int] = {}
+        self._evidence: dict[str, str] = {}
         self._revoked: set[str] = set()
 
-    def set_score(self, agent_id: str, value: int) -> None:
+    def set_score(self, agent_id: str, value: int, evidence: Optional[str] = None) -> None:
         self._scores[agent_id] = value
+        if evidence:
+            self._evidence[agent_id] = evidence
 
     def revoke(self, serial_hex: str) -> None:
         self._revoked.add(serial_hex.lower())
@@ -65,6 +69,7 @@ class InMemoryTrustSource(TrustSource):
             value=self._scores.get(agent_id),
             last_updated=datetime.now(timezone.utc).isoformat(),
             fetched_at=time.time(),
+            evidence=self._evidence.get(agent_id),
         )
 
     def is_revoked(self, serial_hex: str) -> Optional[bool]:
@@ -114,6 +119,7 @@ class HttpTrustSource(TrustSource):
             value=data["trust_score"] if data.get("trust_score") is not None else data.get("value"),
             last_updated=data.get("last_updated"),
             fetched_at=time.time(),
+            evidence=data.get("evidence"),
         )
 
     def is_revoked(self, serial_hex: str) -> Optional[bool]:

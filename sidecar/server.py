@@ -36,6 +36,8 @@ Config via env:
   TAG_REPLAY_REDIS_URL     share one-time use between replicas (default: this process only)
   TAG_MAX_CERT_LIFETIME_S  refuse certificates that are valid for longer (default: no limit)
   TAG_CRL_REFRESH_S        fetch the signed revocation list this often (default: 10)
+  TAG_EVALUATOR_KEYS       path to a JWKS of evaluators; then only scores with their signed
+                           evidence count (default: trust the backend's score)
   TAG_MIN_SCORE            enforce: require score >= N (0-100) to allow (default: VERIFIED alone)
 """
 import base64
