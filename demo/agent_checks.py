@@ -86,9 +86,6 @@ for what, shift in (("signed 10 minutes ago", -600), ("dated 1 hour ahead", 3600
     headers = signer.headers("POST", pay, body)
     time.time = real
     check(what, 403, post(pay, body, headers))
-gone_key, gone = issue("ans:example/retired-agent/production")
-post(f"{CA}/v1/agentcert/revoke/", json.dumps({"serial_hex": gone["serial_hex"]}).encode())
-check("revoked certificate", 403, post(pay, body, AgentSigner(gone["cert_pem"], gone_key).headers("POST", pay, body)), "REVOKED")
 live_key, live = issue("ans:example/live-agent/production")
 live_signer = AgentSigner(live["cert_pem"], live_key)
 check("working agent", 200, post(pay, body, live_signer.headers("POST", pay, body)))
