@@ -163,6 +163,14 @@ def test_proof_is_checked_in_kong_and_the_sidecar_is_asked_once(agent):
     assert upstream["X-AgentCert-Agent-Id"] == AGENT and upstream["X-AgentCert-Proof-Type"] == "dpop"
 
 
+def test_routes_with_different_sidecars_do_not_share_answers(agent):
+    kong = Kong(_certificate(agent))
+    assert kong.send(_dpop(agent))[0] == 200
+    kong.conf["verify_url"] = "http://stricter/verify"
+    kong.certificate = {"verification_status": "UNVERIFIED", "detail": "other CA"}
+    assert kong.send(_dpop(agent))[0] == 403
+
+
 def test_a_proof_works_once(agent):
     kong, headers = Kong(_certificate(agent)), _dpop(agent)
     assert kong.send(headers)[0] == 200
