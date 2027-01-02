@@ -57,6 +57,7 @@ An agent presents an **AgentCert**, an X.509 certificate that carries its identi
    ([HTTP Message Signatures or DPoP](docs/request-proofs.md)), and a signature works once.
 3. **Revocation:** not on the CA's signed list, [fetched every 10 seconds](docs/revocation.md).
 4. **TrustScore:** the current score, or the one in the certificate if the backend is down.
+   You can require [signed evidence](docs/score-evidence.md) of who computed it and how.
 
 See it with a demo certificate authority:
 
