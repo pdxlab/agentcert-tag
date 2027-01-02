@@ -21,8 +21,11 @@ disagree, this spec wins.
 3. **Chain.** Build leaf → issuing → root and verify each signature against a
    **pinned** TrustModel trust anchor. Anchors are shipped/pinned, never fetched
    per request. No path to a pinned anchor → `UNVERIFIED`.
-4. **Identity match.** The agent id is the first `ans:` URI-SAN, else the subject
-   CN. If `claimed_agent_id` is supplied and differs → `UNVERIFIED`.
+4. **Identity match.** The agent id is the first `ans:` URI-SAN (`ans:name` or
+   `ans://name`, compared as written), else a subject CN of that form. If `claimed_agent_id` is supplied and differs → `UNVERIFIED`.
+   Then **possession**: unless mTLS proved it, check one proof that the caller holds the
+   leaf key, as in [`docs/request-proofs.md`](../docs/request-proofs.md). No acceptable
+   proof → `UNVERIFIED`. The one-time-use store cannot answer → `ERROR`.
 5. **Revocation.** Consult revocation state (OCSP or cached CRL / transparency
    log). If revoked → `REVOKED`. If it cannot be determined, mark *revocation
    unknown* and continue (the fail policy in step 8 decides).
@@ -51,7 +54,8 @@ disagree, this spec wins.
   "cert_expiry": "2026-11-22T00:00:00Z",
   "trust_score": { "value": 87, "tier": "Trusted", "last_updated": null, "score_age_seconds": 340 },
   "attestation": { "signed_by": "trustmodel-verifier-v1", "signature": "base64", "verified_at": "..." },
-  "cache_hit": true
+  "cache_hit": true,
+  "proof": "mtls | http-signature | dpop | stapled"
 }
 ```
 

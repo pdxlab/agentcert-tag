@@ -11,6 +11,10 @@ pip install -r core/requirements.txt pytest lupa
 python -m pytest tests -q
 ```
 
+Changed how a proof is checked? `core/agentcert_tag/` and `kong/agentcert-tag/proof.lua`
+must agree. Add a case to `tests/vectors/make.py`, regenerate `request_proofs.json` with
+it, and run `tests/kong/run.sh` (needs Docker).
+
 ## Good first contributions
 
 - **Labelled cases for Channel Monitor:** add lines to
