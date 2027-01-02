@@ -34,7 +34,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "core"))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from agentcert_tag import VerificationStatus  # noqa: E402
+from agentcert_tag import VerificationStatus, normalize_score  # noqa: E402
 from channel_monitor import ChannelMonitor  # noqa: E402
 
 log = logging.getLogger("mcp-trust-proxy")
@@ -153,7 +153,7 @@ class TrustIndex:
         try:
             req = urllib.request.Request(f"{self.base}/v1/ans/{up.ans_name}")
             with urllib.request.urlopen(req, timeout=3) as r:
-                val = (json.loads(r.read()).get("trust_score") or {}).get("value")
+                val = normalize_score((json.loads(r.read()).get("trust_score") or {}).get("value"))
         except Exception:  # noqa: BLE001 - unknown score, gate decides
             val = None
         self._cache[up.ans_name] = (time.time(), val)
@@ -163,6 +163,7 @@ class TrustIndex:
 def server_trust_decision(score, *, min_score: int, mode: str):
     if min_score <= 0:
         return True, None
+    score = normalize_score(score)
     ok = score is not None and score >= min_score
     return (True, None) if ok else ((mode != "enforce"), f"upstream server score {score} < required {min_score}")
 
@@ -353,7 +354,10 @@ def make_handler(ctx):
                 self.end_headers()
                 try:
                     if channel:
-                        for event in channel.filter_sse(resp, agent_id):
+                        # HTTPResponse iteration waits for LF, which stalls a
+                        # valid CR-only SSE stream. Let the SSE parser frame it.
+                        chunks = iter(lambda: resp.read1(64 * 1024), b"")
+                        for event in channel.filter_sse(chunks, agent_id):
                             self.wfile.write(event); self.wfile.flush()
                         return
                     while True:

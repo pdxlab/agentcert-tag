@@ -7,7 +7,7 @@ an issue first so that we can agree on the approach.
 
 ```bash
 python -m venv .venv && . .venv/bin/activate
-pip install -r core/requirements.txt pytest
+pip install -r core/requirements.txt pytest lupa
 python -m pytest tests -q
 ```
 

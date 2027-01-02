@@ -32,8 +32,8 @@ local function extract_credential(conf)
   return nil, nil
 end
 
--- Ask TAG's verify core for a decision. Cached by credential fingerprint so we
--- do not round-trip per request (FR-9).
+-- Ask TAG's verify core for a decision. The core caches reputation/revocation
+-- data, but a header-carried proof must be checked for freshness every request.
 local function verify(conf, credential, carriage, proof)
   local httpc = http.new()
   httpc:set_timeout(250)  -- NFR-1 cache-miss budget
@@ -62,11 +62,16 @@ function AgentCertTAG:access(conf)
                trust_score = { value = nil, tier = "Unknown" },
                detail = "no credential presented" }
   else
-    -- The proof is part of the key: a cert is public, so a verdict earned with one
-    -- caller's proof must not be reused for a caller who only has the cert.
-    local cache_key = "agentcert:" .. ngx.md5(credential .. "|" .. carriage .. "|" .. (proof or ""))
-    local cached, err = kong.cache:get(cache_key, { ttl = conf.cache_ttl },
-      verify, conf, credential, carriage, proof)
+    local cached, err
+    if carriage == "header" then
+      -- A cached VERIFIED verdict could outlive this proof's exp even when the
+      -- proof is part of the cache key. Let the core enforce exp on each call.
+      cached, err = verify(conf, credential, carriage, proof)
+    else
+      local cache_key = "agentcert:" .. ngx.md5(credential .. "|" .. carriage)
+      cached, err = kong.cache:get(cache_key, { ttl = conf.cache_ttl },
+        verify, conf, credential, carriage, proof)
+    end
     if err or not cached then
       -- Backend unreachable: apply fail policy (NFR-2).
       if conf.fail_mode == "closed" then

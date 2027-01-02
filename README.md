@@ -96,6 +96,9 @@ not for the proxy's other checks. To score an agent's output in your own tests, 
 - **`mtls` in the carriage header is ignored** unless `TAG_TRUST_CARRIAGE_HEADER=true`.
   Set it only when your gateway terminates mTLS and overwrites that header.
 - **Kong:** callers must also send `X-AgentCert-Proof`.
+  Header-carried proofs are verified on every request so a cached verdict cannot
+  outlive the proof. The core still caches reputation and revocation data;
+  Kong's `cache_ttl` applies to mTLS-carried verification results.
 
 ## Contributing and security
 

@@ -90,6 +90,9 @@ endpoint you configure. Nothing is sent to TrustModel.
 - Logs hold the verdict, action, item SHA-256 and the calling agent's ID, never content.
 - It checks `tools/call` and `resources/read` results, not prompts. In an object that
   holds a list of items, it checks the items and not the fields beside the list.
+- When enforcement changes `structuredContent`, the proxy removes that field and
+  returns a tool error (`isError: true`) with filtered text. It cannot guarantee
+  that rewritten data still satisfies the tool's advertised output schema.
 
 Measure detection and false alarms with your own model before enforcing:
 `python proxy/benchmarks/channel_eval.py --url … --model …`
@@ -111,6 +114,10 @@ Measure detection and false alarms with your own model before enforcing:
 | `TAG_ANCHORS_PEM` | trust-anchor bundle for verifying agents. Without it agents are logged as `NOT_CHECKED`; enforce mode won't start |
 | `TAG_TRUST_CARRIAGE_HEADER` | `true` only when a gateway in front terminates mTLS and overwrites `X-AgentCert-Carriage` (default off) |
 | `TRUSTMODEL_BASE_URL` | live Reputation/CRL backend (else offline cert-baked scores) |
+
+Live upstream scores are validated on the same 0–100 scale as certificate scores.
+Out-of-range or nonnumeric values become unknown and cannot clear an enabled
+server-score gate in enforce mode.
 
 ## Performance — the trust tax
 A full AgentCert verification adds **~0.4 ms single-request** (low-single-digit ms
