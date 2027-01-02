@@ -30,7 +30,7 @@ from .models import (
     normalize_score,
 )
 from .oids import ANS_URI_SCHEME, OID_TRUSTSCORE
-from . import dpop, httpsig
+from . import dpop, evidence, httpsig
 from .crl import RevocationFeed
 from .pop import decode_proof
 from .request import (
@@ -114,6 +114,7 @@ class Verifier:
         replay_store=None,
         max_cert_lifetime_s: Optional[float] = None,
         crl_refresh_s: float = 0,
+        evaluator_keys: Optional[dict] = None,
     ):
         unknown = set(accepted_proofs) - set(Proof.ALL)
         if unknown or not accepted_proofs:
@@ -121,6 +122,8 @@ class Verifier:
         self.accepted_proofs = tuple(accepted_proofs)
         self.replay_store = replay_store or MemoryReplayStore()
         self.max_cert_lifetime_s = max_cert_lifetime_s
+        # From evidence.load_keys. When set, a score counts only with signed evidence.
+        self.evaluator_keys = evaluator_keys
         self.trust = trust_source
         self.mode = mode
         self.fail_mode = fail_mode
@@ -144,9 +147,14 @@ class Verifier:
         accepted = [p.strip() for p in env.get("TAG_ACCEPTED_PROOFS", "").split(",") if p.strip()]
         redis_url = env.get("TAG_REPLAY_REDIS_URL")
         lifetime = env.get("TAG_MAX_CERT_LIFETIME_S")
+        evaluators = None
+        if env.get("TAG_EVALUATOR_KEYS"):
+            with open(env["TAG_EVALUATOR_KEYS"]) as fh:
+                evaluators = evidence.load_keys(json.load(fh))
         return cls(trust_source, accepted_proofs=accepted or Proof.ALL,
                    replay_store=RedisReplayStore(redis_url) if redis_url else None,
                    max_cert_lifetime_s=float(lifetime) if lifetime else None,
+                   evaluator_keys=evaluators,
                    crl_refresh_s=float(env.get("TAG_CRL_REFRESH_S") or 10), **kwargs)
 
     # ---- public API -----------------------------------------------------
@@ -486,6 +494,8 @@ class Verifier:
             except Exception:
                 rep = None
         live = normalize_score(rep.value) if rep is not None else None
+        if self.evaluator_keys is not None:
+            return self._evidenced_score(agent_id, rep, live), cache_hit, rep is None
         if live is None:
             # Offline fallback: score baked into the cert at issuance time. It is
             # frozen and may be stale, so stamp its provenance + a synthetic age
@@ -503,6 +513,21 @@ class Verifier:
                            last_updated=rep.last_updated, score_age_seconds=age,
                            source="live"),
                 cache_hit, unknown)
+
+    def _evidenced_score(self, agent_id: str, rep: Optional[Reputation], live) -> TrustScore:
+        """The score, if a trusted evaluator's evidence supports it. The current score
+        may be lower than the evidence states, never higher."""
+        if live is None or not rep.evidence:
+            return TrustScore(source="no_evidence")
+        try:
+            claims = evidence.verify(rep.evidence, self.evaluator_keys, agent_id)
+        except evidence.EvidenceError:
+            return TrustScore(source="no_evidence")
+        value = min(live, claims["score"])
+        return TrustScore(value=value, tier=TrustTier.from_score(value), last_updated=rep.last_updated,
+                          score_age_seconds=int(time.time() - rep.fetched_at), source="live",
+                          evidence={**{k: claims[k] for k in evidence.SUMMARY if k in claims},
+                                    "evaluated_at": claims["iat"]})
 
     @staticmethod
     def _score_from_cert(leaf: x509.Certificate) -> Optional[int]:
