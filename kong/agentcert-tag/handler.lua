@@ -138,7 +138,7 @@ local function decide(conf, credential, carriage)
     -- FR-3: never crash the pipeline on a missing credential.
     return verdict("UNVERIFIED", "no credential presented")
   end
-  local cert, err = kong.cache:get("agentcert:" .. proof.hex(proof.sha256(credential)),
+  local cert, err = kong.cache:get("agentcert:" .. proof.hex(proof.sha256(conf.verify_url .. "|" .. credential)),
     { ttl = conf.cache_ttl }, check_certificate, conf, credential)
   if err or not cert then
     -- Backend unreachable: apply fail policy (NFR-2).
